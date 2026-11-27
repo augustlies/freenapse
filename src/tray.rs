@@ -1,5 +1,5 @@
 //! Tray application: battery icon, DPI stage / polling rate switching,
-//! per-game profiles, software macros, low-battery notification. Pure Win32.
+//! software macros and low-battery notification. Pure Win32.
 //! Started by `freenapse.exe` when it is launched without arguments.
 
 #![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
@@ -12,7 +12,7 @@ use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -26,7 +26,6 @@ const WM_TRAY: u32 = WM_APP + 1;
 const WM_OPEN_SETTINGS: u32 = WM_APP + 5;
 const CLASS_NAME: &str = "freenapse-tray";
 const TIMER_POLL: usize = 1;
-const TIMER_GAME: usize = 2;
 const TIMER_RETRY: usize = 3;
 /// One shot after a HID device arrived or the PC resumed: reopen the mouse.
 const TIMER_REPLUG: usize = 4;
@@ -65,12 +64,6 @@ struct App {
     need_import: bool,
     /// The file `config` was loaded from: another mouse has another file.
     config_file: std::path::PathBuf,
-    /// Game whose profile is currently written to the mouse (its `GameOverrides::key`), if any.
-    game_mode: Option<String>,
-    /// Game profile that should be on the mouse but could not be written yet (mouse asleep).
-    game_wanted: Option<Option<String>>,
-    /// The DPI stage the mouse was on before a game's profile changed it; put back when the game goes away.
-    stage_before_game: Option<u8>,
     notified_low: bool,
     last_error: Option<String>,
     last_refresh: Option<Instant>,
@@ -88,8 +81,13 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn display_wide(s: &str) -> Vec<u16> {
+    wide(&crate::i18n::text(s))
+}
+
 fn copy_wide(dst: &mut [u16], s: &str) {
-    let w: Vec<u16> = s.encode_utf16().take(dst.len() - 1).collect();
+    let localized = crate::i18n::text(s);
+    let w: Vec<u16> = localized.encode_utf16().take(dst.len() - 1).collect();
     dst[..w.len()].copy_from_slice(&w);
     dst[w.len()] = 0;
 }
@@ -150,9 +148,6 @@ pub fn run(open_settings: bool) {
             config_applied: false,
             need_import,
             config_file: config_path(),
-            game_mode: None,
-            game_wanted: None,
-            stage_before_game: None,
             notified_low: false,
             last_error: None,
             last_refresh: None,
@@ -202,7 +197,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             (*app).repair_autostart();
             let poll_ms = (*app).config.tray.poll_seconds.max(5) * 1000;
             SetTimer(hwnd, TIMER_POLL, poll_ms, None);
-            SetTimer(hwnd, TIMER_GAME, 2000, None);
             SetTimer(hwnd, TIMER_RETRY, 5000, None);
             // Reconnect the moment the dongle is plugged in or the PC wakes, instead of at the next poll.
             register_device_notifications(hwnd);
@@ -226,7 +220,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     (*app).refresh();
                     (*app).repair_autostart();
                 }
-                TIMER_GAME => (*app).check_game(),
                 TIMER_RETRY => {
                     // Settings could not be written while the mouse was asleep: try again once it moves.
                     if ((*app).need_import || !(*app).config_applied || (*app).battery.is_none()) && user_active() {
@@ -239,7 +232,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     (*app).mouse = None;
                     (*app).battery = None;
                     (*app).refresh();
-                    (*app).check_game();
                 }
                 TIMER_CONFIG => {
                     KillTimer(hwnd, TIMER_CONFIG);
@@ -318,11 +310,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     }
                     (*app).note_config_mtime();
                     (*app).config_applied = wparam == 1;
-                    // The config (and the mouse) now hold the base layout; a running game is re-detected.
-                    (*app).game_mode = None;
-                    (*app).game_wanted = None;
                     (*app).refresh();
-                    (*app).check_game();
                     0
                 }
                 ui::WM_UI_CLOSED => 0,
@@ -433,9 +421,6 @@ impl App {
         if let Some(p) = self.polling {
             tip.push_str(&format!("\n{p} Hz"));
         }
-        if let Some(g) = self.game_mode.as_deref().and_then(|k| self.config.game_by_key(k)) {
-            tip.push_str(&format!("\nGame profile: {}", g.name));
-        }
         if let Some(e) = &self.config_error {
             tip.push_str(&format!("\nConfig error: {e}"));
         }
@@ -470,10 +455,6 @@ impl App {
     /// Polling rates the menu offers: the open mouse's, else the full HyperPolling list.
     fn rates(&self) -> &'static [u16] {
         self.mouse.as_ref().map(|m| m.spec().polling_rates).unwrap_or(&RATES_HYPERPOLLING)
-    }
-
-    fn wanted_polling(&self) -> u16 {
-        self.game_mode.as_deref().and_then(|g| self.config.game_by_key(g)).map(|g| g.polling).unwrap_or(self.config.polling.rate)
     }
 
     /// Reconnect if needed, apply the config once, read battery/DPI/polling.
@@ -532,11 +513,10 @@ impl App {
             self.config_applied = true;
         }
         let need_apply = !self.config_applied && self.config_error.is_none();
-        let wanted = self.wanted_polling();
         let result = {
             let mouse = self.mouse.as_ref().unwrap();
             (|| -> Result<Read, crate::hid::HidError> {
-                let applied = if need_apply { Some(apply::apply(mouse, &self.config, wanted)?.len()) } else { None };
+                let applied = if need_apply { Some(apply::apply(mouse, &self.config)?.len()) } else { None };
                 Ok(Read { applied, battery: mouse.battery()?, stages: mouse.dpi_stages().ok(), polling: mouse.polling_rate().ok() })
             })()
         };
@@ -544,9 +524,6 @@ impl App {
             Ok(r) => {
                 if let Some(n) = r.applied {
                     self.config_applied = true;
-                    // apply() wrote the base layout: a running game's profile is re-applied by check_game.
-                    self.game_mode = None;
-                    self.game_wanted = None;
                     if n > 0 {
                         self.notify("freenapse", &format!("Applied {n} setting(s) to the mouse"), false);
                     }
@@ -583,77 +560,6 @@ impl App {
         self.update_tray();
     }
 
-    /// Per-game profiles: when a configured game owns the foreground window,
-    /// write its polling rate, DPI stage and button layout; restore the base
-    /// config when it goes away. Like Synapse's in-game polling rate and
-    /// per-game profiles, this is done by the tray app.
-    unsafe fn check_game(&mut self) {
-        if self.config.games.is_empty() && self.config.polling.games.is_empty() {
-            return;
-        }
-        let path = foreground_path().unwrap_or_default();
-        let game = self.config.game_for(&path).map(|g| g.key);
-        // Keep the mouse's state when nothing changed and nothing is left to write.
-        let wanted = match &self.game_wanted {
-            Some(w) if *w == game => Some(game.clone()),
-            _ if game == self.game_mode => None,
-            _ => Some(game.clone()),
-        };
-        let Some(wanted) = wanted else { return };
-        if !user_active() {
-            // The mouse is probably asleep: remember and write once it moves.
-            self.game_wanted = Some(wanted);
-            return;
-        }
-        let Some(mouse) = self.mouse.as_ref() else {
-            self.game_wanted = Some(wanted);
-            return;
-        };
-        let cfg = &self.config;
-        let over = wanted.as_deref().and_then(|g| cfg.game_by_key(g));
-        let in_game = self.game_mode.is_some();
-        let mut before = self.stage_before_game;
-        // The stage to remember: the one the mouse was on before the first game profile touched it.
-        let result: Result<Option<u8>, crate::hid::HidError> = (|| {
-            let polling = over.as_ref().map(|g| g.polling).unwrap_or(cfg.polling.rate);
-            if mouse.polling_rate().ok() != Some(polling) {
-                mouse.set_polling_rate(polling)?;
-            }
-            let st = mouse.dpi_stages()?;
-            // A game's stage replaces the one picked with the DPI button; when no game is left,
-            // that one comes back. A game without a stage of its own leaves the stage alone.
-            let stage = match over.as_ref().and_then(|g| g.dpi_stage) {
-                Some(s) => {
-                    if !in_game {
-                        before = Some(st.active);
-                    }
-                    Some(s)
-                }
-                None if over.is_some() => None,
-                None => before.take(),
-            };
-            if let Some(stage) = stage.filter(|s| *s != st.active && (1..=st.stages.len() as u8).contains(s)) {
-                mouse.set_dpi_stages(stage, &st.stages)?;
-            }
-            apply::apply_game_buttons(mouse, cfg, over.as_ref())?;
-            Ok(before)
-        })();
-        match result {
-            Ok(before) => {
-                self.stage_before_game = before;
-                self.game_mode = wanted;
-                self.game_wanted = None;
-                self.polling = mouse.polling_rate().ok();
-                self.stages = mouse.dpi_stages().ok();
-                self.update_tray();
-            }
-            Err(e) => {
-                self.last_error = Some(e.to_string());
-                self.game_wanted = Some(wanted);
-            }
-        }
-    }
-
     /// Remember when the config file was last written by us or loaded, so an
     /// edit by hand can be told apart from the settings window's own save.
     /// A different mouse is open: drive it with its own config file (made from
@@ -673,8 +579,6 @@ impl App {
         self.config_error = err;
         load_soft_macros(&self.config);
         self.config_applied = false;
-        self.game_mode = None;
-        self.game_wanted = None;
         self.note_config_mtime();
     }
 
@@ -707,10 +611,7 @@ impl App {
         }
         load_soft_macros(&self.config);
         self.config_applied = false;
-        self.game_mode = None;
-        self.game_wanted = None;
         self.refresh();
-        self.check_game();
         if self.config_applied {
             self.notify("freenapse", "Config file changed: written to the mouse", false);
         }
@@ -738,14 +639,14 @@ impl App {
             (None, Some(_)) => "Mouse asleep - move it".to_string(),
             (None, None) => "Mouse not found".to_string(),
         };
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(&status).as_ptr());
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, display_wide(&status).as_ptr());
         if let Some(e) = &self.last_error {
             if self.battery.is_none() {
-                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(e).as_ptr());
+                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, display_wide(e).as_ptr());
             }
         }
         if let Some(v) = &self.update_tag {
-            AppendMenuW(menu, MF_STRING, ID_UPDATE, wide(&format!("Update to freenapse {v}...")).as_ptr());
+            AppendMenuW(menu, MF_STRING, ID_UPDATE, display_wide(&format!("Update to freenapse {v}...")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
 
@@ -753,20 +654,20 @@ impl App {
         let active = self.stages.as_ref().map(|s| s.active).unwrap_or(self.config.dpi.active);
         for (i, (x, _)) in stages.iter().enumerate() {
             let checked = if i + 1 == active as usize { MF_CHECKED } else { 0 };
-            AppendMenuW(menu, MF_STRING | checked, ID_STAGE_BASE + i, wide(&format!("DPI {x}")).as_ptr());
+            AppendMenuW(menu, MF_STRING | checked, ID_STAGE_BASE + i, display_wide(&format!("DPI {x}")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         for (i, hz) in self.rates().iter().enumerate() {
             let checked = if Some(*hz) == self.polling { MF_CHECKED } else { 0 };
-            AppendMenuW(menu, MF_STRING | checked, ID_POLL_BASE + i, wide(&format!("{hz} Hz")).as_ptr());
+            AppendMenuW(menu, MF_STRING | checked, ID_POLL_BASE + i, display_wide(&format!("{hz} Hz")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        AppendMenuW(menu, MF_STRING, ID_SETTINGS, wide("Settings...").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_REFRESH, wide("Refresh").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_APPLY, wide("Re-apply config").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, wide("Open config file").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_SETTINGS, display_wide("Settings...").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_REFRESH, display_wide("Refresh").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_APPLY, display_wide("Re-apply config").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, display_wide("Open config file").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        AppendMenuW(menu, MF_STRING, ID_QUIT, wide("Quit").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_QUIT, display_wide("Quit").as_ptr());
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
@@ -836,31 +737,6 @@ impl App {
             _ => {}
         }
     }
-}
-
-/// Full path of the executable owning the foreground window.
-unsafe fn foreground_path() -> Option<String> {
-    let hwnd = GetForegroundWindow();
-    if hwnd == 0 {
-        return None;
-    }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, &mut pid);
-    if pid == 0 {
-        return None;
-    }
-    let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if h == 0 {
-        return None;
-    }
-    let mut buf = [0u16; 1024];
-    let mut len = buf.len() as u32;
-    let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
-    CloseHandle(h);
-    if ok == 0 {
-        return None;
-    }
-    Some(String::from_utf16_lossy(&buf[..len as usize]))
 }
 
 // ---------------------------------------------------------------------------

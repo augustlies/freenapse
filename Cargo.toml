@@ -11,6 +11,10 @@ categories = ["hardware-support", "command-line-utilities"]
 repository = "https://github.com/MatthewSaintBull/freenapse"
 homepage = "https://freenapse.app"
 
+[features]
+# English remains the default build; use `--features zh-cn` for Simplified Chinese.
+zh-cn = []
+
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.8"

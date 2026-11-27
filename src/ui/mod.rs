@@ -11,12 +11,12 @@
 
 #![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
 
-mod art;
 mod draw;
 mod pages;
 mod record;
+#[cfg(test)]
+mod render_tests;
 
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem;
 use std::ptr;
@@ -33,10 +33,9 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::accel;
-use crate::config::{Config, GameConfig, MacroConfig, macro_spec, parse_button};
+use crate::config::{Config, MacroConfig, macro_spec, parse_button};
 use crate::device::{Battery, DeviceSpec, DpiStages, MacroStorage, Mouse, PairedDevice, PhysicalButton};
 use crate::hid::HidError;
-use crate::library::{self, Game};
 use crate::macros::{self, Playback};
 use crate::{apply, autostart, config_path, user_active};
 use draw::theme::*;
@@ -47,18 +46,8 @@ use draw::*;
 pub const WM_UI_CONFIG_CHANGED: u32 = WM_APP + 3;
 /// Posted to the owner window when the settings window closes.
 pub const WM_UI_CLOSED: u32 = WM_APP + 4;
-/// Posted by the game scan thread; `lparam` = `Box<Vec<Game>>`.
-const WM_LIBRARY: u32 = WM_APP + 10;
 /// Posted by the mouse I/O thread when a job is done; `lparam` = `Box<Done>`.
 const WM_IO_DONE: u32 = WM_APP + 11;
-
-/// Result of a library scan: each game with its cover image and program icon, when found.
-type Scanned = Vec<(Game, Option<art::Cover>, Option<art::ExeIcon>)>;
-/// Decoded cover size in device pixels (tiles are drawn smaller).
-const COVER_W: i32 = 300;
-const COVER_H: i32 = 450;
-/// Program icon size asked from the shell.
-const ICON_PX: i32 = 96;
 
 /// Work for the mouse I/O thread. It runs there with the device and returns
 /// what to do with the result on the window's thread.
@@ -136,7 +125,6 @@ const FOOTER_H: i32 = 28;
 const DEVICE_CARD_H: i32 = 88;
 /// Margin between the pane and the page content.
 const MARGIN: i32 = 24;
-/// Settings pages keep their column this wide; only the Games grid uses the full width.
 const CONTENT_MAX_W: i32 = 1064;
 /// Navigation item height and the pane's inner margin.
 const NAV_H: i32 = 36;
@@ -148,14 +136,13 @@ pub enum Page {
     Performance,
     Calibration,
     Power,
-    Games,
     Devices,
     Roadmap,
     App,
 }
 
 impl Page {
-    pub const TABS: [Page; 7] = [Page::Customize, Page::Performance, Page::Calibration, Page::Power, Page::Games, Page::Devices, Page::Roadmap];
+    pub const TABS: [Page; 6] = [Page::Customize, Page::Performance, Page::Calibration, Page::Power, Page::Devices, Page::Roadmap];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -163,7 +150,6 @@ impl Page {
             Page::Performance => "PERFORMANCE",
             Page::Calibration => "CALIBRATION",
             Page::Power => "POWER",
-            Page::Games => "GAMES",
             Page::Devices => "DEVICES",
             Page::Roadmap => "ROADMAP",
             Page::App => "SETTINGS",
@@ -177,7 +163,6 @@ impl Page {
             Page::Performance => "Performance",
             Page::Calibration => "Calibration",
             Page::Power => "Power",
-            Page::Games => "Games",
             Page::Devices => "Devices",
             Page::Roadmap => "Roadmap",
             Page::App => "Settings",
@@ -187,14 +172,10 @@ impl Page {
     /// One line under the title.
     pub fn subtitle(self) -> &'static str {
         match self {
-            Page::Customize => "Button assignments, Hypershift and macros, stored in the mouse",
-            Page::Performance => "Sensitivity, Dynamic Sensitivity, polling rate and rotation",
-            Page::Calibration => "Lift-off and landing on your surface",
-            Page::Power => "Battery, sleep and the HyperPolling dongle",
-            Page::Games => "Profiles that switch on while a game is in the foreground",
-            Page::Devices => "The Razer mice freenapse knows, and how far each one goes",
-            Page::Roadmap => "What freenapse does compared with Razer Synapse 4",
-            Page::App => "Tray app, onboard profile, dongle pairing and device info",
+            Page::Customize => "Changes are saved as you edit",
+            Page::Devices => "Unverified models stay read-only until you allow writes",
+            Page::Roadmap => "Compared with Razer Synapse 4",
+            _ => "",
         }
     }
 
@@ -204,7 +185,6 @@ impl Page {
             Page::Performance => Icon::Speed,
             Page::Calibration => Icon::Track,
             Page::Power => Icon::Battery,
-            Page::Games => Icon::Game,
             Page::Devices => Icon::Checklist,
             Page::Roadmap => Icon::Flag,
             Page::App => Icon::Gear,
@@ -235,8 +215,6 @@ pub enum Id {
     Turbo,
     TurboRate,
     Polling,
-    GameRate,
-    GamesEdit,
     RotationOn,
     Rotation,
     /// Effect chips of one lighting zone (index into the spec's zones).
@@ -274,21 +252,6 @@ pub enum Id {
     MacroStop,
     MacroDelete,
     MacroName,
-    /// A game profile's row (index into `cfg.games`): opens or closes its settings.
-    GameRow(usize),
-    /// An installed game without a profile (index into `Ui::library`): creates one.
-    GameLib(usize),
-    GameFilter,
-    /// Launcher filter chips above the installed games (0 = all).
-    GameSource,
-    GameScan,
-    GameBrowse,
-    GameRemove,
-    GameButtons,
-    GameName,
-    GameExe,
-    GameStage,
-    GamePolling,
     PairStart,
     PairCancel,
     Unpair,
@@ -302,17 +265,6 @@ pub enum Id {
 pub enum Layer {
     Normal,
     Hypershift,
-    /// Index into `cfg.games`.
-    Game(usize),
-}
-
-/// True when a profile is for this installed game (same folder, or same program for a profile without one).
-fn same_game(g: &GameConfig, l: &Game) -> bool {
-    let gd = library::norm_dir(&g.dir);
-    if !gd.is_empty() {
-        return gd == library::norm_dir(&l.dir);
-    }
-    !l.exe.is_empty() && g.exe.eq_ignore_ascii_case(&l.exe)
 }
 
 /// A dongle pairing action.
@@ -347,12 +299,17 @@ pub enum Kind {
         color: u32,
         flags: u32,
     },
+    RawText {
+        text: String,
+    },
     Toggle {
         on: bool,
     },
     /// Segmented control. `xs` are the option spans relative to `rect.left`.
     Chips {
         options: Vec<String>,
+        /// Original option index, retained when a long group wraps into rows.
+        first: usize,
         selected: Option<usize>,
         xs: Vec<(i32, i32)>,
     },
@@ -397,14 +354,6 @@ pub enum Kind {
         icon: Icon,
         selected: bool,
     },
-    /// Game tile with its cover art, name and launcher badge.
-    Tile {
-        title: String,
-        sub: String,
-        badge: &'static str,
-        art: TileArt,
-        selected: bool,
-    },
     /// A standalone icon glyph.
     Icon {
         icon: Icon,
@@ -428,29 +377,6 @@ pub enum Kind {
     },
 }
 
-/// Where a game tile's picture comes from.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum TileArt {
-    /// No picture: a generated tile.
-    None,
-    /// The dashed "add a program" tile.
-    Add,
-    /// Cover or program icon of an installed game (index into `Ui::library`).
-    Lib(usize),
-    /// Icon of this program (full path, loaded into `Ui::exe_icons`).
-    Exe(String),
-}
-
-/// A game tile the Games page shows.
-pub struct TileItem {
-    pub id: Id,
-    pub title: String,
-    pub sub: String,
-    pub badge: &'static str,
-    pub art: TileArt,
-    pub selected: bool,
-}
-
 pub struct Widget {
     pub id: Id,
     pub rect: RECT,
@@ -462,7 +388,7 @@ pub struct Widget {
 impl Widget {
     fn interactive(&self) -> bool {
         self.id != Id::None
-            && !matches!(self.kind, Kind::Card | Kind::Line | Kind::Text { .. } | Kind::Edit { .. } | Kind::Battery | Kind::Icon { .. })
+            && !matches!(self.kind, Kind::Card | Kind::Line | Kind::Text { .. } | Kind::RawText { .. } | Kind::Edit { .. } | Kind::Battery | Kind::Icon { .. })
             && !matches!(self.kind, Kind::Button { enabled: false, .. } | Kind::Slider { enabled: false, .. })
     }
 }
@@ -503,6 +429,12 @@ struct Notice {
     at: Instant,
 }
 
+impl Notice {
+    fn expired(&self) -> bool {
+        self.color != ERR && self.color != WARN && self.at.elapsed() >= Duration::from_secs(8)
+    }
+}
+
 pub struct Ui {
     hwnd: HWND,
     owner: HWND,
@@ -531,6 +463,8 @@ pub struct Ui {
     /// What the device table says about the open mouse (`DeviceSpec::any_mouse` until one is open).
     pub(crate) spec: DeviceSpec,
     pub(crate) asleep: bool,
+    /// A failed battery read, distinct from a sleeping or disconnected mouse.
+    read_error: Option<String>,
     /// When the active DPI stage was last read from the mouse (the DPI button changes it).
     stage_read: Option<Instant>,
     /// When `read_live` last started, to look again soon after the mouse went away.
@@ -570,48 +504,12 @@ pub struct Ui {
     pub(crate) macro_storage: Option<MacroStorage>,
     /// Whether the mouse stores macros itself (false: the tray app plays them).
     pub(crate) macro_onboard: Option<bool>,
-    /// Game profile selected on the Games page (index into `cfg.games`).
-    pub(crate) sel_game: usize,
-    /// Whether the selected profile's settings are shown under its row.
-    pub(crate) game_open: bool,
-    /// Widget to scroll to at the next layout (a newly created game profile).
-    scroll_to: Option<Id>,
-    /// Games found in the launchers (Steam, Epic, ...), filled by a background scan.
-    pub(crate) library: Vec<Game>,
-    /// Cover image and program icon per library entry (same indices).
-    pub(crate) covers: Vec<Option<art::Cover>>,
-    pub(crate) lib_icons: Vec<Option<art::ExeIcon>>,
-    /// Program icons of profiles added by hand, by full path.
-    pub(crate) exe_icons: HashMap<String, Option<art::ExeIcon>>,
-    /// Guessed main program per install folder (profiles without a program name).
-    exe_guess: HashMap<String, Option<String>>,
-    pub(crate) scanning: bool,
-    /// Text typed in the game list's search box.
-    pub(crate) game_filter: String,
-    /// Launcher the installed games list is filtered to (None = all).
-    pub(crate) lib_source: Option<&'static str>,
     pub(crate) paired: Option<Vec<PairedDevice>>,
     pub(crate) auto_pair: Option<bool>,
     /// When pairing mode was started, until it is cancelled.
     pub(crate) pairing_since: Option<Instant>,
     /// "Unpair" was clicked once; the next click does it.
     pub(crate) confirm_unpair: bool,
-}
-
-/// Brand-like dot colour for a launcher badge.
-fn badge_color(badge: &str) -> u32 {
-    match badge {
-        "STEAM" => rgb(0x66, 0xc0, 0xf4),
-        "XBOX" => rgb(0x52, 0xb0, 0x43),
-        "EPIC GAMES" => WHITE,
-        "GOG" => rgb(0xc9, 0x86, 0xd9),
-        "EA APP" => rgb(0xff, 0x6b, 0x6b),
-        "BATTLE.NET" => rgb(0x14, 0x8e, 0xff),
-        "RIOT" => rgb(0xd1, 0x36, 0x39),
-        "UBISOFT CONNECT" => rgb(0x3b, 0x8b, 0xff),
-        "ROCKSTAR" => rgb(0xfc, 0xaf, 0x17),
-        _ => MUTED,
-    }
 }
 
 /// Debug trace of the input handling, written to the file named by `FREENAPSE_TRACE` when set.
@@ -705,6 +603,7 @@ unsafe fn create(owner: HWND) -> HWND {
         wireless: true,
         spec: DeviceSpec::default(),
         asleep: false,
+        read_error: None,
         widgets: Vec::new(),
         edits: Vec::new(),
         hot: None,
@@ -731,17 +630,6 @@ unsafe fn create(owner: HWND) -> HWND {
         rec_secs: 0,
         macro_storage: None,
         macro_onboard: None,
-        sel_game: 0,
-        game_open: false,
-        scroll_to: None,
-        library: Vec::new(),
-        covers: Vec::new(),
-        lib_icons: Vec::new(),
-        exe_icons: HashMap::new(),
-        exe_guess: HashMap::new(),
-        scanning: false,
-        game_filter: String::new(),
-        lib_source: None,
         paired: None,
         auto_pair: None,
         pairing_since: None,
@@ -864,14 +752,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let code = (wparam >> 16) as u32;
             if code == EN_KILLFOCUS {
                 ui.edit_committed(lparam as HWND);
-            } else if code == EN_CHANGE {
-                ui.edit_changed(lparam as HWND);
             }
-            0
-        }
-        WM_LIBRARY => {
-            let games = Box::from_raw(lparam as *mut Scanned);
-            ui.library_loaded(*games);
             0
         }
         WM_CTLCOLOREDIT => {
@@ -914,7 +795,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             KillTimer(hwnd, TIMER_BATTERY);
             KillTimer(hwnd, TIMER_RECORD);
             if ui.pairing_since.is_some() {
-                // Runs after the window is gone; its result has nowhere to go and is dropped.
                 ui.io(|dev| {
                     if let Ok(m) = dev.mouse() {
                         let _ = m.cancel_pairing(m.spec().product_id);
@@ -926,12 +806,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             DeleteObject(ui.field_brush);
             let owner = ui.owner;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            // Dropping the queue lets the I/O thread finish what is queued and exit.
             drop(Box::from_raw(ui as *mut Ui));
             if owner != 0 {
                 PostMessageW(owner, WM_UI_CLOSED, 0, 0);
             }
-            // The window has its own thread: end its message loop.
             PostQuitMessage(0);
             0
         }
@@ -973,7 +851,7 @@ impl Ui {
     }
 
     unsafe fn created(&mut self) {
-        let dark: i32 = 1;
+        let dark: i32 = 0;
         DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &dark as *const i32 as *const c_void, 4);
         let caption: u32 = PANEL;
         DwmSetWindowAttribute(self.hwnd, DWMWA_CAPTION_COLOR as u32, &caption as *const u32 as *const c_void, 4);
@@ -982,7 +860,7 @@ impl Ui {
         DwmSetWindowAttribute(self.hwnd, 33, &round_pref as *const i32 as *const c_void, 4); // DWMWA_WINDOW_CORNER_PREFERENCE
 
         self.set_dpi(GetDpiForWindow(self.hwnd));
-        // As large as a game client, but never beyond the work area.
+        // Keep the settings window within the available work area.
         let mut work = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) };
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut c_void, 0);
         let (ww, wh) = (work.right - work.left, work.bottom - work.top);
@@ -993,7 +871,6 @@ impl Ui {
         self.start_io();
         self.load_config();
         self.read_live(true);
-        self.start_scan();
         self.layout();
         SetTimer(self.hwnd, TIMER_TICK, 1000, None);
         SetTimer(self.hwnd, TIMER_BATTERY, 30_000, None);
@@ -1055,22 +932,7 @@ impl Ui {
                 if let Some(st) = stages {
                     ui.take_stage(st);
                 }
-                let awake = res.is_ok();
-                match res {
-                    Ok(b) => {
-                        ui.connected = true;
-                        ui.battery = Some(b);
-                        ui.asleep = false;
-                    }
-                    Err(e) if is_gone(&e) => {
-                        ui.connected = false;
-                        ui.battery = None;
-                    }
-                    Err(_) => {
-                        ui.connected = true;
-                        ui.asleep = true;
-                    }
-                }
+                let awake = ui.take_battery(res);
                 if awake && (want_ident || want_pair) {
                     ui.read_details(want_ident, want_pair);
                 } else {
@@ -1079,6 +941,34 @@ impl Ui {
                 ui.repaint();
             })
         });
+    }
+
+    /// Keep read failures separate from sleep, and never present stale battery data as live.
+    fn take_battery(&mut self, result: Result<Battery, HidError>) -> bool {
+        self.battery = None;
+        self.asleep = false;
+        self.read_error = None;
+        match result {
+            Ok(battery) => {
+                self.connected = true;
+                self.battery = Some(battery);
+                true
+            }
+            Err(HidError::NotFound) => {
+                self.connected = false;
+                false
+            }
+            Err(e) if is_asleep_error(&e) => {
+                self.connected = true;
+                self.asleep = true;
+                false
+            }
+            Err(e) => {
+                self.connected = !is_gone(&e);
+                self.read_error = Some(e.to_string());
+                false
+            }
+        }
     }
 
     /// Ask the mouse which DPI stage is active (one exchange, on the I/O thread).
@@ -1224,8 +1114,8 @@ impl Ui {
                 });
             }
         }
-        // A failure stays up longer: it has more to read.
-        let expired = self.status.as_ref().is_some_and(|n| n.at.elapsed().as_secs() >= if n.color == ERR { 14 } else { 8 });
+        // Errors and warnings stay until dismissed or replaced by a later result.
+        let expired = self.status.as_ref().is_some_and(Notice::expired);
         if expired && !self.pending {
             self.status = None;
             repaint = true;
@@ -1247,7 +1137,7 @@ impl Ui {
     }
 
     fn content_top(&self) -> i32 {
-        self.s(TOPBAR_H)
+        self.s(if self.page.subtitle().is_empty() { 64 } else { TOPBAR_H })
     }
 
     /// Left edge of the page content (right of the sidebar).
@@ -1257,7 +1147,7 @@ impl Ui {
 
     fn view_h(&self) -> i32 {
         let (_, h) = self.client_size();
-        (h - self.s(TOPBAR_H) - self.dock_h()).max(1)
+        (h - self.content_top() - self.dock_h()).max(1)
     }
 
     /// Where the notice banner and its close button sit, in client pixels, and
@@ -1297,9 +1187,6 @@ impl Ui {
     unsafe fn layout(&mut self) {
         trace("layout");
         let (w, h) = self.client_size();
-        if self.page == Page::Games {
-            self.warm_icons();
-        }
         let dc = GetDC(self.hwnd);
         self.widgets.clear();
 
@@ -1332,9 +1219,7 @@ impl Ui {
 
         let margin = self.content_left() + self.s(MARGIN);
         let mut avail = (w - margin - self.s(MARGIN)).max(self.s(200));
-        if self.page != Page::Games {
-            avail = avail.min(self.s(CONTENT_MAX_W));
-        }
+        avail = avail.min(self.s(CONTENT_MAX_W));
         let mut form = pages::Form::new(self.scale, dc, &self.fonts, margin, avail);
         pages::build(self, &mut form);
         let (widgets, height) = form.finish();
@@ -1343,11 +1228,6 @@ impl Ui {
         ReleaseDC(self.hwnd, dc);
 
         let max_scroll = (self.content_h - self.view_h()).max(0);
-        if let Some(id) = self.scroll_to.take() {
-            if let Some(w) = self.widgets.iter().find(|w| w.id == id && !w.fixed) {
-                self.scroll = w.rect.top - self.s(24);
-            }
-        }
         self.scroll = self.scroll.clamp(0, max_scroll);
         self.hot = None;
         self.sync_edits();
@@ -1371,10 +1251,6 @@ impl Ui {
                     let style = WS_CHILD | WS_VISIBLE | (ES_AUTOHSCROLL | if *numeric { ES_NUMBER } else { 0 }) as u32;
                     let h = CreateWindowExW(0, wide("EDIT").as_ptr(), ptr::null(), style, 0, 0, 10, 10, self.hwnd, 0, hinstance, ptr::null());
                     SendMessageW(h, WM_SETFONT, self.fonts.body as usize, 1);
-                    if wgt.id == Id::GameFilter {
-                        // EM_SETCUEBANNER: placeholder text while the box is empty.
-                        SendMessageW(h, 0x1501, 1, wide("Search games").as_ptr() as isize);
-                    }
                     let old = SetWindowLongPtrW(h, GWLP_WNDPROC, edit_proc as *const () as usize as isize);
                     if OLD_EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed) == 0 {
                         OLD_EDIT_PROC.store(old, std::sync::atomic::Ordering::Relaxed);
@@ -1498,12 +1374,14 @@ impl Ui {
     unsafe fn draw_topbar(&self, dc: HDC, w: i32) {
         let s = |v: i32| self.s(v);
         let left = self.content_left();
-        let r = rect(left, 0, w - left, s(TOPBAR_H));
+        let r = rect(left, 0, w - left, self.content_top());
         fill(dc, &r, BG);
         let x = left + s(MARGIN);
-        icon(dc, self.fonts.icon_lg, x + s(12), s(38), self.page.icon(), MUTED);
-        text(dc, &rect(x + s(36), s(18), w / 2, s(36)), self.page.label(), self.fonts.title, TEXT, DT_ROW);
-        text(dc, &rect(x + s(37), s(56), w - x - s(48), s(20)), self.page.subtitle(), self.fonts.body, MUTED, DT_ROW);
+        let title_y = if self.page.subtitle().is_empty() { 14 } else { 18 };
+        text(dc, &rect(x, s(title_y), w - x - s(MARGIN), s(36)), self.page.label(), self.fonts.title, TEXT, DT_ROW);
+        if !self.page.subtitle().is_empty() {
+            text(dc, &rect(x, s(56), w - x - s(MARGIN), s(20)), self.page.subtitle(), self.fonts.body, MUTED, DT_ROW);
+        }
     }
 
     /// Status line under the content (DESIGN.md 4.14): empty at rest, a message
@@ -1527,11 +1405,11 @@ impl Ui {
         // when there is one, and a button that closes it before its time is up.
         fill(dc, &rect(left, h - dock, w - left, 1), LINE);
         let (ic, tint) = if n.color == ERR {
-            (Icon::Warning, rgb(0x3d, 0x1a, 0x1c))
+            (Icon::Warning, mix(ERR, PANEL, 0.08))
         } else if n.color == WARN {
-            (Icon::Info, rgb(0x3a, 0x2e, 0x12))
+            (Icon::Info, mix(WARN, PANEL, 0.08))
         } else if n.color == ACCENT {
-            (Icon::Check, rgb(0x12, 0x30, 0x1e))
+            (Icon::Check, mix(ACCENT, PANEL, 0.10))
         } else {
             (Icon::Info, CARD)
         };
@@ -1541,7 +1419,7 @@ impl Ui {
         round(dc, &r, s(8), Some(tint), Some((border, s(1))));
         if self.close_hot {
             // A lighter shade of the banner's own tint (no channel is near overflow).
-            round(dc, &close, s(4), Some(tint + 0x1c1c1c), None);
+            round(dc, &close, s(4), Some(mix(TEXT, tint, 0.06)), None);
         }
         icon(dc, self.fonts.icon_sm, (close.left + close.right) / 2, (close.top + close.bottom) / 2, Icon::Close, if self.close_hot { TEXT } else { MUTED });
         icon(dc, self.fonts.icon, bx + s(22), by + s(24), ic, n.color);
@@ -1571,11 +1449,11 @@ impl Ui {
         let ch = s(DEVICE_CARD_H);
         let cr = rect(s(NAV_PAD), h - s(FOOTER_H) - ch - s(4), sw - s(2 * NAV_PAD), ch);
         card(dc, &cr, s(4));
-        let online = self.connected && !self.asleep;
         let model = if self.spec.is_placeholder() { "No mouse yet" } else { self.spec.name.trim_start_matches("Razer ").split(" (").next().unwrap_or("Mouse") }
             .to_string();
         text(dc, &rect(cr.left + s(16), cr.top + s(12), cr.right - cr.left - s(52), s(20)), &model, self.fonts.bold, TEXT, DT_ROW);
         let (licon, lcol) = match (self.connected, self.asleep, self.wireless) {
+            _ if self.read_error.is_some() => (Icon::Warning, ERR),
             (false, _, _) => (Icon::Warning, DIM),
             (true, true, _) => (Icon::Wifi, WARN),
             (true, false, true) => (Icon::Wifi, ACCENT),
@@ -1583,6 +1461,8 @@ impl Ui {
         };
         icon(dc, self.fonts.icon, cr.right - s(24), cr.top + s(22), licon, lcol);
         let sub = match (self.connected, self.asleep) {
+            _ if self.reading && self.battery.is_none() => "Reading mouse...".to_string(),
+            _ if self.read_error.is_some() => "Read failed: retry".to_string(),
             (false, _) => "Not connected".to_string(),
             (true, true) => "Asleep, move it to wake".to_string(),
             (true, false) => match (self.fw, self.dongle_fw) {
@@ -1612,7 +1492,6 @@ impl Ui {
             Some(b) => (ACCENT, b.percent as i32, format!("{}%", b.percent)),
             None => (DIM, 0, "--".to_string()),
         };
-        let _ = online;
         // The label takes what it needs ("54% charging" is wider than "54%"); the bar gets the rest.
         let lw = (text_width(dc, self.fonts.caps, &label) + s(10)).max(s(72));
         let by = cr.bottom - s(22);
@@ -1641,8 +1520,9 @@ impl Ui {
     unsafe fn draw_widget(&self, dc: HDC, wgt: &Widget, r: &RECT, hot: bool, pressed: bool) {
         let s = |v: i32| self.s(v);
         match &wgt.kind {
-            Kind::Card => card(dc, r, s(4)),
+            Kind::Card => card(dc, r, s(12)),
             Kind::Line => fill(dc, r, DIVIDER),
+            Kind::RawText { text: t } => text_raw(dc, r, t, self.fonts.body, TEXT, DT_ROW),
             Kind::Text { text: t, font, color, flags } => text(dc, r, t, self.font(*font), *color, *flags),
             Kind::Link { text: t } => {
                 let color = if pressed {
@@ -1671,7 +1551,7 @@ impl Ui {
                 let cx = if *on { r.right - s(4) - s(6) } else { r.left + s(4) + s(6) };
                 circle(dc, cx, r.top + h / 2, kr, Some(if *on { ON_ACCENT } else { MUTED }), None);
             }
-            Kind::Chips { options, selected, xs } => {
+            Kind::Chips { options, selected, xs, .. } => {
                 // DESIGN.md 4.9: flat chips, the selected one filled with the accent.
                 let hot_i = if hot { self.chip_at(wgt, self.cursor_x_in(wgt)) } else { None };
                 let h = r.bottom - r.top;
@@ -1679,11 +1559,11 @@ impl Ui {
                     let cr = rect(r.left + x0, r.top, x1 - x0, h);
                     if *selected == Some(i) {
                         round(dc, &cr, s(4), Some(if hot_i == Some(i) { ACCENT_HI } else { ACCENT }), None);
-                        text(dc, &cr, &options[i], self.fonts.bold, ON_ACCENT, DT_MID);
+                        text_raw(dc, &inset(&cr, s(12), 0), &options[i], self.fonts.bold, ON_ACCENT, DT_MID | DT_END_ELLIPSIS_);
                     } else {
                         let (bg, fg, border) = if hot_i == Some(i) { (FIELD_HI, TEXT, TRACK) } else { (FIELD, TEXT, LINE) };
                         round(dc, &cr, s(4), Some(bg), Some((border, s(1))));
-                        text(dc, &cr, &options[i], self.fonts.body, fg, DT_MID);
+                        text_raw(dc, &inset(&cr, s(12), 0), &options[i], self.fonts.body, fg, DT_MID | DT_END_ELLIPSIS_);
                     }
                 }
             }
@@ -1762,12 +1642,12 @@ impl Ui {
                 };
                 match ic {
                     Some(ic) => {
-                        let tw = text_width(dc, self.fonts.bold, t);
+                        let tw = text_width(dc, self.fonts.bold, t).min((r.right - r.left - s(48)).max(0));
                         let x0 = r.left + (r.right - r.left - tw - s(24)) / 2;
                         icon(dc, self.fonts.icon, x0 + s(8), r.top + h / 2, *ic, fg);
-                        text(dc, &rect(x0 + s(24), r.top, tw + s(4), h), t, self.fonts.bold, fg, DT_ROW);
+                        text(dc, &rect(x0 + s(24), r.top, tw, h), t, self.fonts.bold, fg, DT_ROW);
                     }
-                    None => text(dc, r, t, self.fonts.bold, fg, DT_MID),
+                    None => text(dc, &inset(r, s(12), 0), t, self.fonts.bold, fg, DT_MID | DT_END_ELLIPSIS_),
                 }
             }
             Kind::Edit { .. } => {
@@ -1832,7 +1712,6 @@ impl Ui {
                     DT_ROW,
                 );
             }
-            Kind::Tile { title, sub, badge, art, selected } => self.draw_tile(dc, r, title, sub, badge, art, *selected, hot),
             Kind::Badge { text: t, color } => {
                 round(dc, r, s(4), Some(mix(*color, CARD, 0.16)), None);
                 text(dc, r, t, self.fonts.caps, *color, DT_MID);
@@ -1842,108 +1721,6 @@ impl Ui {
                 circle(dc, r.left + s(4), cy, s(4), Some(*color), None);
             }
             Kind::Curve { points, samples, editable, selected } => self.draw_curve(dc, r, points, samples, *editable, *selected, hot),
-        }
-    }
-
-    /// A game tile: cover art (or a generated gradient with the program's icon),
-    /// a launcher badge, and the name over a dark fade at the bottom.
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn draw_tile(&self, dc: HDC, r: &RECT, title: &str, sub: &str, badge: &str, art: &TileArt, selected: bool, hot: bool) {
-        let s = |v: i32| self.s(v);
-        let radius = s(4);
-        if *art == TileArt::Add {
-            // DESIGN.md 5.4: the dashed "add a program" tile.
-            if hot {
-                round(dc, r, radius, Some(CARD_HI), None);
-            }
-            dashed_round(dc, r, radius, if hot { MUTED } else { TRACK });
-            let cy = (r.top + r.bottom) / 2;
-            circle(dc, (r.left + r.right) / 2, cy - s(16), s(18), Some(FIELD), Some((TRACK, s(1))));
-            icon(dc, self.fonts.icon, (r.left + r.right) / 2, cy - s(16), Icon::Add, TEXT);
-            text(dc, &rect(r.left + s(8), cy + s(10), r.right - r.left - s(16), s(20)), title, self.fonts.bold, TEXT, DT_MID);
-            text(dc, &rect(r.left + s(8), cy + s(30), r.right - r.left - s(16), s(16)), sub, self.fonts.small, MUTED, DT_MID);
-            return;
-        }
-        // Hover lifts the tile by 2 px with a soft shadow (DESIGN.md 4.12).
-        let lifted = offset(r, 0, if hot && !selected { -s(2) } else { 0 });
-        let r = &lifted;
-        let w = r.right - r.left;
-        let h = r.bottom - r.top;
-        if hot {
-            shadow(dc, r, radius, 4);
-        }
-        let cover = match art {
-            TileArt::Lib(j) => self.covers.get(*j).and_then(|c| c.as_ref()),
-            _ => None,
-        };
-        let hicon = match art {
-            TileArt::Lib(j) => self.lib_icons.get(*j).and_then(|i| i.as_ref()).map(|i| i.hicon),
-            TileArt::Exe(p) => self.exe_icons.get(p).and_then(|i| i.as_ref()).map(|i| i.hicon),
-            TileArt::None | TileArt::Add => None,
-        };
-        clip_round(dc, r, radius, || {
-            match cover {
-                Some(c) => draw_cover(dc, r, c.hbm, c.w, c.h),
-                None => {
-                    // A colour pair picked by the name, so the same game always looks the same.
-                    const PALETTE: [(u32, u32); 8] = [
-                        (rgb(0x2f, 0x40, 0x72), rgb(0x16, 0x1b, 0x36)),
-                        (rgb(0x5e, 0x2c, 0x70), rgb(0x27, 0x12, 0x33)),
-                        (rgb(0x1f, 0x60, 0x4c), rgb(0x0f, 0x2c, 0x25)),
-                        (rgb(0x74, 0x3c, 0x2a), rgb(0x33, 0x17, 0x0e)),
-                        (rgb(0x2a, 0x5c, 0x7c), rgb(0x10, 0x27, 0x38)),
-                        (rgb(0x62, 0x5c, 0x1f), rgb(0x2c, 0x29, 0x0e)),
-                        (rgb(0x70, 0x2c, 0x3c), rgb(0x33, 0x13, 0x1e)),
-                        (rgb(0x3d, 0x3f, 0x44), rgb(0x1c, 0x1d, 0x20)),
-                    ];
-                    let hash = title.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-                    let (top, bot) = PALETTE[(hash % PALETTE.len() as u32) as usize];
-                    vgradient(dc, r, top, bot);
-                    glow(dc, r.left + w / 2, r.top + h * 38 / 100, w * 55 / 100, mix(top, WHITE, 0.6), 40);
-                    match hicon {
-                        Some(ic) => {
-                            let sz = s(64);
-                            draw_hicon(dc, r.left + (w - sz) / 2, r.top + h * 36 / 100 - sz / 2, sz, ic);
-                        }
-                        None => {
-                            // Up to two initials.
-                            let initials: String = title
-                                .split_whitespace()
-                                .filter_map(|p| p.chars().next())
-                                .filter(|c| c.is_alphanumeric())
-                                .take(2)
-                                .collect::<String>()
-                                .to_uppercase();
-                            text(dc, &rect(r.left, r.top + h * 36 / 100 - s(24), w, s(48)), &initials, self.fonts.big, mix(WHITE, top, 0.85), DT_MID);
-                        }
-                    }
-                }
-            }
-            // Name over a fade at the bottom; the launcher only on hover (no badge at rest).
-            let fade = h * 46 / 100;
-            alpha_vgradient(dc, &rect(r.left, r.bottom - fade, w, fade), BLACK, 0, 215);
-            let sub_h = if sub.is_empty() { 0 } else { s(16) };
-            text(dc, &rect(r.left + s(10), r.bottom - s(26) - sub_h, w - s(20), s(20)), title, self.fonts.bold, TEXT, DT_ROW);
-            if sub_h > 0 {
-                text(dc, &rect(r.left + s(10), r.bottom - s(24), w - s(20), s(16)), sub, self.fonts.small, MUTED, DT_ROW);
-            }
-            if hot && !badge.is_empty() {
-                let bw = text_width(dc, self.fonts.caps, badge) + s(22);
-                let br = rect(r.right - s(8) - bw, r.top + s(8), bw, s(20));
-                round(dc, &br, s(4), Some(mix(BLACK, CARD, 0.5)), None);
-                circle(dc, br.left + s(9), br.top + s(10), s(3), Some(badge_color(badge)), None);
-                text(dc, &rect(br.left + s(16), br.top, bw - s(16), s(20)), badge, self.fonts.caps, TEXT, DT_ROW);
-            }
-            if hot && !selected {
-                alpha_rect(dc, r, WHITE, 12);
-            }
-        });
-        if selected {
-            round(dc, r, radius, None, Some((ACCENT, s(2))));
-            circle(dc, r.right - s(16), r.top + s(16), s(10), Some(ACCENT), None);
-            icon(dc, self.fonts.icon_sm, r.right - s(16), r.top + s(16), Icon::Check, ON_ACCENT);
-        } else {
-            round(dc, r, radius, None, Some((if hot { MUTED } else { LINE }, s(1))));
         }
     }
 
@@ -1988,7 +1765,6 @@ impl Ui {
             .map(|(i, _)| i)
     }
 
-    #[allow(clippy::too_many_arguments)]
     unsafe fn draw_curve(&self, dc: HDC, r: &RECT, points: &[(u8, f32)], samples: &[f32], editable: bool, selected: Option<usize>, hot: bool) {
         let s = |v: i32| self.s(v);
         let plot = self.curve_plot(r);
@@ -2088,6 +1864,8 @@ impl Ui {
         let (big, small) = match self.battery {
             Some(b) if b.wired => ("Wired".to_string(), "No battery: powered by the cable".to_string()),
             Some(b) => (format!("{}%", b.percent), if b.charging { "Charging".to_string() } else { "On battery".to_string() }),
+            None if self.reading => ("--".to_string(), "Reading mouse...".to_string()),
+            None if self.read_error.is_some() => ("--".to_string(), "Read failed: retry".to_string()),
             None if self.asleep => ("--".to_string(), "Mouse asleep: move it to refresh".to_string()),
             None => ("--".to_string(), "Mouse not connected".to_string()),
         };
@@ -2182,10 +1960,10 @@ impl Ui {
         let py = y - self.content_top() + self.scroll;
         let act = match &wgt.kind {
             Kind::Toggle { on } => Act::Toggle(!*on),
-            Kind::Chips { .. } => Act::Chip(self.chip_at(wgt, x - wgt.rect.left)),
+            Kind::Chips { first, .. } => Act::Chip(self.chip_at(wgt, x - wgt.rect.left).map(|index| index + first)),
             Kind::Slider { .. } => Act::Slider(self.slider_value_at(wgt, x)),
             Kind::Button { .. } => Act::Button,
-            Kind::Radio { .. } | Kind::Row { .. } | Kind::Nav { .. } | Kind::Tile { .. } | Kind::Link { .. } => Act::Click,
+            Kind::Radio { .. } | Kind::Row { .. } | Kind::Nav { .. } | Kind::Link { .. } => Act::Click,
             Kind::MouseArt { regions, .. } => Act::Art(regions.iter().find(|(_, r)| contains(r, x, py)).map(|(b, _)| *b)),
             Kind::Curve { editable: true, .. } => Act::Point(self.curve_point_at(wgt, x, py)),
             _ => return,
@@ -2342,14 +2120,6 @@ impl Ui {
                     }
                 }
             }
-            Id::GamesEdit => {
-                let games: Vec<String> = text.split([',', ';']).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-                if games != self.cfg.polling.games {
-                    self.cfg.polling.games = games;
-                    self.commit(Write::None);
-                    return;
-                }
-            }
             Id::KeyEdit => {
                 if text.is_empty() {
                     return;
@@ -2401,232 +2171,10 @@ impl Ui {
                     }
                 }
             }
-            Id::GameExe => {
-                if let Some(g) = self.cfg.games.get_mut(self.sel_game) {
-                    // A game found in a launcher is matched by its folder, so its program name may be empty.
-                    if (!text.is_empty() || !g.dir.is_empty()) && text != g.exe {
-                        g.exe = text;
-                        self.commit(Write::None);
-                        return;
-                    }
-                }
-            }
-            Id::GameName => {
-                if let Some(g) = self.cfg.games.get_mut(self.sel_game) {
-                    let name = text.chars().take(80).collect::<String>();
-                    if name != g.name {
-                        g.name = name;
-                        self.commit(Write::None);
-                        return;
-                    }
-                }
-            }
             _ => {}
         }
         self.layout();
         InvalidateRect(self.hwnd, ptr::null(), 0);
-    }
-
-    /// Live update while typing (the game list's search box).
-    unsafe fn edit_changed(&mut self, h: HWND) {
-        let Some(e) = self.edits.iter().find(|e| e.hwnd == h) else { return };
-        if e.id != Id::GameFilter {
-            return;
-        }
-        let mut buf = [0u16; 256];
-        let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
-        let text = String::from_utf16_lossy(&buf[..n as usize]);
-        if text != self.game_filter {
-            self.game_filter = text;
-            self.layout();
-            InvalidateRect(self.hwnd, ptr::null(), 0);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Games: launcher scan, the combined list, adding a program by hand
-    // ------------------------------------------------------------------
-
-    /// Look for installed games on a background thread; the result arrives as WM_LIBRARY.
-    unsafe fn start_scan(&mut self) {
-        if self.scanning {
-            return;
-        }
-        self.scanning = true;
-        let hwnd = self.hwnd;
-        std::thread::spawn(move || {
-            let scanned: Scanned = library::scan()
-                .into_iter()
-                .map(|g| {
-                    let cover = g.art.as_deref().and_then(|p| art::load_cover(p, COVER_W, COVER_H, CARD));
-                    let icon = if cover.is_none() {
-                        let exe = if g.exe.is_empty() { art::guess_exe(&g.dir) } else { Some(format!("{}\\{}", g.dir.trim_end_matches('\\'), g.exe)) };
-                        exe.and_then(|p| art::exe_icon(&p, ICON_PX))
-                    } else {
-                        None
-                    };
-                    (g, cover, icon)
-                })
-                .collect();
-            let games = Box::into_raw(Box::new(scanned));
-            if unsafe { PostMessageW(hwnd, WM_LIBRARY, 0, games as LPARAM) } == 0 {
-                drop(unsafe { Box::from_raw(games) });
-            }
-        });
-    }
-
-    unsafe fn library_loaded(&mut self, games: Scanned) {
-        let manual = !self.library.is_empty();
-        self.library.clear();
-        self.covers.clear();
-        self.lib_icons.clear();
-        for (g, c, i) in games {
-            self.library.push(g);
-            self.covers.push(c);
-            self.lib_icons.push(i);
-        }
-        self.scanning = false;
-        if manual {
-            let n = self.library.len();
-            self.set_status(&format!("Found {n} installed game{}", if n == 1 { "" } else { "s" }), ACCENT);
-        }
-        self.layout();
-        InvalidateRect(self.hwnd, ptr::null(), 0);
-    }
-
-    /// Launcher a profile's game was found in, or `None` for a program added by hand.
-    pub(crate) fn game_source(&self, g: &GameConfig) -> Option<&'static str> {
-        self.library.iter().find(|l| same_game(g, l)).map(|l| l.source)
-    }
-
-    /// The launchers games were found in, with how many each, in order of first appearance.
-    pub(crate) fn library_sources(&self) -> Vec<&'static str> {
-        let mut out: Vec<&'static str> = Vec::new();
-        for l in &self.library {
-            if !out.contains(&l.source) {
-                out.push(l.source);
-            }
-        }
-        out
-    }
-
-    /// Picture for a profile's tile: its installed game's cover, else its program's icon.
-    pub(crate) fn profile_art(&self, g: &GameConfig) -> TileArt {
-        if let Some(j) = self.library.iter().position(|l| same_game(g, l)) {
-            return TileArt::Lib(j);
-        }
-        match self.exe_path_of(g) {
-            Some(p) if self.exe_icons.get(&p).is_some_and(|i| i.is_some()) => TileArt::Exe(p),
-            _ => TileArt::None,
-        }
-    }
-
-    /// Full path of a profile's program, when it can be known.
-    fn exe_path_of(&self, g: &GameConfig) -> Option<String> {
-        if g.exe.contains('\\') {
-            return Some(g.exe.clone());
-        }
-        if g.dir.is_empty() {
-            return None;
-        }
-        if !g.exe.is_empty() {
-            return Some(format!("{}\\{}", g.dir.trim_end_matches('\\'), g.exe));
-        }
-        self.exe_guess.get(&g.dir).cloned().flatten()
-    }
-
-    /// Load the icons of the profiles' programs that are not in the library (once per path).
-    fn warm_icons(&mut self) {
-        let games: Vec<GameConfig> = self.cfg.games.iter().filter(|g| !self.library.iter().any(|l| same_game(g, l))).cloned().collect();
-        for g in games {
-            if !g.dir.is_empty() && g.exe.is_empty() && !self.exe_guess.contains_key(&g.dir) {
-                let guess = art::guess_exe(&g.dir);
-                self.exe_guess.insert(g.dir.clone(), guess);
-            }
-            if let Some(p) = self.exe_path_of(&g) {
-                if let std::collections::hash_map::Entry::Vacant(e) = self.exe_icons.entry(p) {
-                    let ic = art::exe_icon(e.key(), ICON_PX);
-                    e.insert(ic);
-                }
-            }
-        }
-    }
-
-    /// Installed games that have no profile yet (indices into `library`).
-    pub(crate) fn games_without_profile(&self) -> Vec<usize> {
-        (0..self.library.len()).filter(|j| !self.cfg.games.iter().any(|g| same_game(g, &self.library[*j]))).collect()
-    }
-
-    /// Select a profile just created, open its settings and bring it into view.
-    unsafe fn created_game(&mut self) {
-        self.sel_game = self.cfg.games.len() - 1;
-        self.game_open = true;
-        self.scroll_to = Some(Id::GameRow(self.sel_game));
-        let name = self.cfg.games[self.sel_game].label();
-        let n = self.cfg.games.len();
-        self.commit(Write::None);
-        if self.cfg.games.len() == n {
-            self.set_status(&format!("Profile created for {name}: pick its DPI stage and polling rate"), ACCENT);
-        }
-    }
-
-    /// Ask for a program with the standard Open dialog and give it a profile.
-    unsafe fn browse_program(&mut self) {
-        if let Some(path) = self.open_dialog("Choose the game's program", "Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0\0") {
-            self.add_program(&path);
-        }
-    }
-
-    /// The standard Open dialog; `filter` is the usual NUL-separated pair list. None when cancelled.
-    unsafe fn open_dialog(&self, title: &str, filter: &str) -> Option<String> {
-        use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-        use windows_sys::Win32::UI::Controls::Dialogs::*;
-        // The dialog's shell views want COM on this thread; a second call is harmless.
-        CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
-        let mut file = [0u16; 1024];
-        let filter: Vec<u16> = filter.encode_utf16().collect();
-        let title = wide(title);
-        let mut ofn: OPENFILENAMEW = mem::zeroed();
-        ofn.lStructSize = mem::size_of::<OPENFILENAMEW>() as u32;
-        ofn.hwndOwner = self.hwnd;
-        ofn.lpstrFilter = filter.as_ptr();
-        ofn.lpstrFile = file.as_mut_ptr();
-        ofn.nMaxFile = file.len() as u32;
-        ofn.lpstrTitle = title.as_ptr();
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_DONTADDTORECENT;
-        if GetOpenFileNameW(&mut ofn) == 0 {
-            return None;
-        }
-        let n = file.iter().position(|c| *c == 0).unwrap_or(file.len());
-        Some(String::from_utf16_lossy(&file[..n]))
-    }
-
-    /// Profile for a program picked by hand, matched by its file name.
-    unsafe fn add_program(&mut self, path: &str) {
-        let p = std::path::Path::new(path);
-        let exe = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-        if exe.is_empty() {
-            return;
-        }
-        if let Some(i) = self.cfg.games.iter().position(|g| g.exe.eq_ignore_ascii_case(&exe)) {
-            self.sel_game = i;
-            self.game_open = true;
-            self.scroll_to = Some(Id::GameRow(i));
-            self.set_status(&format!("{exe} already has a profile"), WARN);
-            self.layout();
-            InvalidateRect(self.hwnd, ptr::null(), 0);
-            return;
-        }
-        // Inside a game found in a launcher: use that game's name.
-        let full = library::norm_dir(path);
-        let name = self
-            .library
-            .iter()
-            .find(|l| library::is_inside(&full, &library::norm_dir(&l.dir)))
-            .map(|l| l.name.clone())
-            .unwrap_or_else(|| p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
-        self.cfg.games.push(GameConfig { name, exe, ..Default::default() });
-        self.created_game();
     }
 
     // ------------------------------------------------------------------
@@ -2654,31 +2202,41 @@ impl Ui {
         if self.layer == Layer::Hypershift { format!("hypershift.{name}") } else { name.to_string() }
     }
 
-    /// The button map the selected layer lives in (`[buttons]` or a game's).
+    /// The button map shared by the normal and Hypershift layers.
     pub(crate) fn layer_buttons(&self) -> &std::collections::BTreeMap<String, String> {
-        match self.layer {
-            Layer::Game(i) if i < self.cfg.games.len() => &self.cfg.games[i].buttons,
-            _ => &self.cfg.buttons,
-        }
+        &self.cfg.buttons
     }
 
     fn layer_buttons_mut(&mut self) -> &mut std::collections::BTreeMap<String, String> {
-        match self.layer {
-            Layer::Game(i) if i < self.cfg.games.len() => &mut self.cfg.games[i].buttons,
-            _ => &mut self.cfg.buttons,
-        }
+        &mut self.cfg.buttons
     }
 
-    /// What a change to the selected button writes: the onboard function for the
-    /// normal and Hypershift layers, nothing for a game layer (the tray applies it).
     fn button_write(&self) -> Write {
-        match self.layer {
-            Layer::Game(_) => Write::None,
-            _ => {
-                let (code, hs) = self.button_sel();
-                Write::Button(code, hs)
-            }
+        let (code, hs) = self.button_sel();
+        Write::Button(code, hs)
+    }
+
+    /// Open the standard Windows file dialog for a program or document.
+    unsafe fn open_dialog(&self, title: &str, filter: &str) -> Option<String> {
+        use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        use windows_sys::Win32::UI::Controls::Dialogs::*;
+        CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut file = [0u16; 1024];
+        let filter: Vec<u16> = filter.encode_utf16().collect();
+        let title = wide(&crate::i18n::text(title));
+        let mut ofn: OPENFILENAMEW = mem::zeroed();
+        ofn.lStructSize = mem::size_of::<OPENFILENAMEW>() as u32;
+        ofn.hwndOwner = self.hwnd;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.lpstrFile = file.as_mut_ptr();
+        ofn.nMaxFile = file.len() as u32;
+        ofn.lpstrTitle = title.as_ptr();
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_DONTADDTORECENT;
+        if GetOpenFileNameW(&mut ofn) == 0 {
+            return None;
         }
+        let n = file.iter().position(|c| *c == 0).unwrap_or(file.len());
+        Some(String::from_utf16_lossy(&file[..n]))
     }
 
     // ------------------------------------------------------------------
@@ -2922,83 +2480,12 @@ impl Ui {
                 for k in &bound {
                     self.cfg.buttons.remove(k);
                 }
-                for g in &mut self.cfg.games {
-                    g.buttons.retain(|_, s| parse_button(s).ok().flatten().and_then(|f| f.macro_binding()).map(|(m, _)| m) != Some(id));
-                }
                 self.cfg.macros.remove(i);
                 self.sel_macro = if self.cfg.macros.is_empty() { None } else { Some(i.min(self.cfg.macros.len() - 1)) };
                 if !bound.is_empty() {
                     // The onboard functions of the unbound buttons are rewritten by the delete.
                 }
                 Write::MacroDelete(id)
-            }
-            Id::GameRow(i) => {
-                // Clicking the open profile closes it.
-                self.game_open = !(self.game_open && self.sel_game == i);
-                self.sel_game = i.min(self.cfg.games.len().saturating_sub(1));
-                self.layout();
-                InvalidateRect(self.hwnd, ptr::null(), 0);
-                return;
-            }
-            Id::GameLib(j) => {
-                let Some(l) = self.library.get(j) else { return };
-                // Matched by the install folder: covers the game's launcher and sub-programs too.
-                self.cfg.games.push(GameConfig { name: l.name.clone(), dir: l.dir.clone(), ..Default::default() });
-                self.created_game();
-                return;
-            }
-            Id::GameScan => {
-                self.start_scan();
-                self.layout();
-                InvalidateRect(self.hwnd, ptr::null(), 0);
-                return;
-            }
-            Id::GameSource => {
-                self.lib_source = if v <= 0 { None } else { self.library_sources().get(v as usize - 1).copied() };
-                self.layout();
-                InvalidateRect(self.hwnd, ptr::null(), 0);
-                return;
-            }
-            Id::GameBrowse => {
-                self.browse_program();
-                return;
-            }
-            Id::GameButtons => {
-                if self.sel_game < self.cfg.games.len() {
-                    self.layer = Layer::Game(self.sel_game);
-                    self.key_mode = None;
-                    self.page = Page::Customize;
-                    self.scroll = 0;
-                }
-                self.layout();
-                InvalidateRect(self.hwnd, ptr::null(), 0);
-                return;
-            }
-            Id::GameRemove => {
-                if self.sel_game < self.cfg.games.len() {
-                    // A launcher game goes back to the installed games list.
-                    let name = self.cfg.games.remove(self.sel_game).label();
-                    self.set_status(&format!("Profile of {name} removed"), ACCENT);
-                    self.game_open = false;
-                    self.sel_game = self.sel_game.min(self.cfg.games.len().saturating_sub(1));
-                    if let Layer::Game(_) = self.layer {
-                        self.layer = Layer::Normal;
-                    }
-                }
-                Write::None
-            }
-            Id::GameStage => {
-                if let Some(g) = self.cfg.games.get_mut(self.sel_game) {
-                    g.dpi_stage = if v == 0 { None } else { Some(v as u8) };
-                }
-                Write::None
-            }
-            Id::GamePolling => {
-                let rates: &[u16] = self.spec.polling_rates;
-                if let Some(g) = self.cfg.games.get_mut(self.sel_game) {
-                    g.polling = if v == 0 { None } else { rates.get(v as usize - 1).copied() };
-                }
-                Write::None
             }
             Id::PairStart => {
                 self.confirm_unpair = false;
@@ -3022,17 +2509,11 @@ impl Ui {
                 if on {
                     // Switching on asks first, in a dialog nobody can miss; Cancel is the default.
                     let model = self.spec.name.split(" (").next().unwrap_or(&self.spec.name).to_string();
-                    let text = format!(
-                        "Nobody has confirmed writes on the {model} (product id 0x{:04x}) yet.\n\n\
-                         If you continue, freenapse sends the changes you make to this mouse. A setting the mouse \
-                         takes the wrong way may have to be put back with Razer Synapse.\n\n\
-                         Allow writes to this mouse, at your own risk?",
-                        self.spec.product_id
-                    );
+                    let text = crate::i18n::unverified_write_warning(&model, self.spec.product_id);
                     let answer = MessageBoxW(
                         self.hwnd,
-                        wide(&text).as_ptr(),
-                        wide("Allow writes to an unverified mouse").as_ptr(),
+                        wide(&crate::i18n::text(&text)).as_ptr(),
+                        wide(&crate::i18n::text("Allow writes to an unverified mouse")).as_ptr(),
                         MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
                     );
                     if answer != IDOK {
@@ -3065,11 +2546,6 @@ impl Ui {
                 let rates: &[u16] = self.spec.polling_rates;
                 self.cfg.polling.rate = rates[(v as usize).min(rates.len() - 1)];
                 Write::Polling
-            }
-            Id::GameRate => {
-                let rates: &[u16] = self.spec.polling_rates;
-                self.cfg.polling.game_rate = rates[(v as usize).min(rates.len() - 1)];
-                Write::None
             }
             Id::LightEffect(i) | Id::LightColor(i) => {
                 let Some((zone, _)) = self.spec.lighting.get(i) else { return };
@@ -3202,11 +2678,7 @@ impl Ui {
                 return;
             }
             Id::Layer => {
-                self.layer = match v {
-                    0 => Layer::Normal,
-                    1 => Layer::Hypershift,
-                    n => Layer::Game(((n - 2) as usize).min(self.cfg.games.len().saturating_sub(1))),
-                };
+                self.layer = if v == 0 { Layer::Normal } else { Layer::Hypershift };
                 self.key_mode = None;
                 self.layout();
                 InvalidateRect(self.hwnd, ptr::null(), 0);
@@ -3296,7 +2768,7 @@ impl Ui {
                 }
                 self.button_write()
             }
-            Id::KeyEdit | Id::TextEdit | Id::GamesEdit | Id::MacroName | Id::GameExe | Id::GameName | Id::GameFilter => return,
+            Id::KeyEdit | Id::TextEdit | Id::MacroName => return,
         };
         self.commit(write);
     }
@@ -3397,11 +2869,11 @@ impl Ui {
                 Write::Profile => {
                     m.select_profile(cfg.profile.active)?;
                     // The new profile may hold other buttons and acceleration: push the config's.
-                    apply::apply(m, &cfg, cfg.polling.rate)?;
+                    apply::apply(m, &cfg)?;
                 }
                 Write::Button(code, hs) => {
                     // A macro binding may shift the slot keys of other buttons: rewrite them all.
-                    apply::apply_game_buttons(m, &cfg, None)?;
+                    apply::apply_buttons(m, &cfg)?;
                     Self::write_hypershift_buttons(m, &cfg)?;
                     let _ = (code, hs);
                 }
@@ -3419,7 +2891,7 @@ impl Ui {
                         m.delete_macro(id)?;
                     }
                     // Buttons that pointed at it are back to their defaults in the config.
-                    apply::apply_game_buttons(m, &cfg, None)?;
+                    apply::apply_buttons(m, &cfg)?;
                     Self::write_hypershift_buttons(m, &cfg)?;
                 }
                 Write::Pair(act) => match act {
@@ -3538,7 +3010,7 @@ impl Ui {
         self.repaint();
     }
 
-    /// Write the Hypershift layer of the config (normal layer: `apply::apply_game_buttons`).
+    /// Write the Hypershift layer of the config.
     fn write_hypershift_buttons(m: &Mouse, cfg: &Config) -> Result<(), HidError> {
         for b in m.spec().buttons {
             let key = format!("hypershift.{}", b.name);
@@ -3560,7 +3032,7 @@ impl Ui {
         self.retrying = true;
         let cfg = self.cfg.clone();
         self.io(move |dev| {
-            let result = dev.mouse().and_then(|m| apply::apply(m, &cfg, cfg.polling.rate));
+            let result = dev.mouse().and_then(|m| apply::apply(m, &cfg));
             dev.check(&result);
             Box::new(move |ui: &mut Ui| {
                 ui.retrying = false;

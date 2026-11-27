@@ -1,0 +1,488 @@
+Customize	按键自定义
+CUSTOMIZE	按键自定义
+Performance	性能
+PERFORMANCE	性能
+Calibration	传感器校准
+CALIBRATION	传感器校准
+Power	电源
+POWER	电源
+Devices	设备
+DEVICES	设备
+Roadmap	功能进展
+ROADMAP	功能进展
+Settings	设置
+SETTINGS	设置
+Changes are saved as you edit	修改后自动保存
+Unverified models stay read-only until you allow writes	未验证型号默认只读，需手动允许写入
+Compared with Razer Synapse 4	与雷云 4 对比
+Mouse control	鼠标控制
+No mouse yet	尚未连接鼠标
+Not connected	未连接
+Mouse not connected	鼠标未连接
+Mouse	鼠标
+Connected	已连接
+Asleep, move it to wake	休眠中，移动鼠标唤醒
+Changes pending: move the mouse to wake it up	有待写入的设置，请移动鼠标唤醒设备
+Mouse asleep: move it to refresh	鼠标已休眠，移动后刷新
+No battery: powered by the cable	有线供电，无电池信息
+Charging	正在充电
+On battery	电池供电
+HyperSpeed wireless	HyperSpeed 无线
+Wired	有线连接
+{}% charging	{}% · 充电中
+Stage {}	档位 {}
+{}  ·  Active	{}  ·  当前使用
+Sensitivity	灵敏度
+Done	已完成
+Partial	部分支持
+Planned	计划中
+No	不支持
+Verified	已验证
+Testing	测试中
+Read-only	只读
+Scanning	正在扫描
+Config file problem	配置文件有误
+Enable DPI stages	启用 DPI 档位
+Cycle through them with the mouse's DPI button	使用鼠标的 DPI 按键循环切换
+Independent X and Y	分别设置 X / Y 轴
+Separate horizontal and vertical sensitivity	独立调整水平与垂直方向的灵敏度
+Number of stages	档位数量
+Select the stage to use now. Range 100 to {} DPI in steps of 50; type an exact value in the box.	选择当前档位。范围 100–{} DPI，滑块步长 50，也可输入精确数值。
+Range 100 to {} DPI in steps of 50; type an exact value in the box.	范围 100–{} DPI，滑块步长 50，也可输入精确数值。
+Dynamic Sensitivity	动态灵敏度
+Enable Dynamic Sensitivity	启用动态灵敏度
+The mouse scales its sensitivity with how fast you move it (stored onboard)	根据移动速度调整灵敏度，保存在鼠标内
+Curve	加速曲线
+Add point	添加控制点
+Remove point	移除控制点
+Start from Classic	载入经典曲线
+Classic	经典
+Natural	自然
+Jump	跳变
+Custom	自定义
+Drag the points: horizontal is the speed of the movement, vertical the sensitivity multiplier (0.1 to 1.5). The curve stays flat after the last point. Click a point, then "Remove point" to delete it.	拖动控制点调整曲线：横轴为移动速度，纵轴为倍率（0.1–1.5）。末点之后保持不变。选中控制点后可将其移除。
+Classic, Natural and Jump are built into the mouse's firmware; the plot shows Synapse's drawing of each. Pick Custom to shape your own curve.	经典、自然和跳变曲线由固件提供，图形与雷云一致。选择自定义可编辑曲线。
+Polling rate	回报率
+Polling rate (Hz)	回报率（Hz）
+Reports per second	每秒向电脑报告的次数
+Reports per second. 4000 and 8000 need the HyperPolling dongle and use more battery	每秒报告次数。4000 / 8000 Hz 需要 HyperPolling 接收器，耗电更高
+Rotation	传感器角度
+Enable rotation	启用角度调整
+Compensate a tilted grip by rotating the sensor's axes	旋转传感器坐标轴，补偿倾斜握持角度
+Angle	角度
+Red	红色
+Orange	橙色
+Yellow	黄色
+Green	绿色
+Cyan	青色
+Blue	蓝色
+Purple	紫色
+White	白色
+Lighting	灯光
+Off	关闭
+Static	常亮
+Breathing	呼吸
+Spectrum	光谱循环
+Logo	标志灯
+Scroll wheel	滚轮灯
+Not set: the mouse keeps the effect it has	未设置，保留鼠标当前灯效
+Random	随机
+Brightness	亮度
+Every zone	应用于所有灯区
+Stored in the mouse, so the lights look the same on any computer. Other colours: set "static:#rrggbb" in the config's [lighting] table.	灯效保存在鼠标内，换电脑仍有效。其他颜色可在配置文件 [lighting] 中填写 static:#rrggbb。
+Smart Tracking	智能追踪
+Keep current	保留当前设置
+Tracking	追踪模式
+The two lift-off modes Synapse offers for this mouse	与雷云一致的抬升追踪模式
+The mouse keeps whatever lift-off setting is stored in it. Pick Smart Tracking to set it from here.	保留鼠标当前的抬升设置。选择智能追踪可在此调整。
+Asymmetric cut-off	非对称中止
+Separate lift-off and landing levels instead of one distance	分别设置停止追踪和恢复追踪的高度
+Lift-off	抬升高度
+Tracking stops at this level (low to high)	到达此高度时停止追踪（从低到高）
+Landing	落下高度
+Tracking resumes at this level, below the lift-off	落到此高度时恢复追踪，须低于抬升高度
+Same sliders as Synapse's Asymmetric Cut-off for this mouse (lift-off 2..26, landing 1..25, Synapse's defaults 13 / 12). The mouse accepts the values but cannot read them back, so they are rewritten on every apply.	参数与雷云一致：抬升 2–26，落下 1–25，默认 13 / 12。鼠标支持写入但无法读回，每次应用都会重新写入。
+Lift-off distance	抬升距离
+1 mm is the lowest the sensor supports	传感器支持的最低距离为 1 mm
+Smart Tracking lets the sensor adapt to the surface by itself. Synapse offers no surface calibration or mouse-mat presets for this mouse, so neither does freenapse.	智能追踪会自动适应表面。此型号在雷云中没有表面校准或鼠标垫预设，freenapse 也不提供。
+Battery	电池
+Battery notification	低电量提醒
+The tray app pops a notification at this level	电量降至此值时显示托盘通知
+Power saving	节能
+Idle sleep	闲置休眠
+Sleep after this much inactivity (wakes on the first movement)	闲置达到此时长后休眠，移动鼠标即可唤醒
+1 minute	1 分钟
+{} minutes	{} 分钟
+Low power mode	低功耗模式
+When wireless, the mouse enters low power mode once the battery is below this level	无线连接时，电量低于此值进入低功耗模式
+Low power mode is not supported at polling rates of 2000 Hz and above. Lower the polling rate to use it.	2000 Hz 及以上不支持低功耗模式，请先降低回报率。
+HyperPolling wireless dongle	HyperPolling 无线接收器
+Battery status	电池状态
+Indicator LED	指示灯
+What the light on the dongle shows	选择接收器指示灯显示的状态
+Default	默认
+Keyboard	键盘
+Multimedia	多媒体
+System	系统
+Macro	宏
+Program	程序
+Text	文本
+Disabled	禁用
+Play once	播放一次
+N times	重复 N 次
+While held	按住时循环
+Toggle	按下切换
+Sequence	逐步播放
+Double click	双击
+Sleep	休眠
+Wake	唤醒
+Profile cycle up	向上循环配置
+Profile cycle down	向下循环配置
+Cycle stages	循环 DPI 档位
+Cycle up	向上切换
+Cycle down	向下切换
+Clutch 400 DPI	按住切换至 400 DPI
+Clutch 800 DPI	按住切换至 800 DPI
+Play / Pause	播放 / 暂停
+Mute	静音
+Volume up	增大音量
+Volume down	减小音量
+Next track	下一首
+Previous track	上一首
+Stop	停止
+Left click	左键
+Right click	右键
+Middle click	中键
+Back	后退
+Forward	前进
+Scroll up	向上滚动
+Scroll down	向下滚动
+DPI button	DPI 按键
+DPI up	提高 DPI
+DPI down	降低 DPI
+Wheel tilt left	滚轮左倾
+Wheel tilt right	滚轮右倾
+Sensitivity clutch	灵敏度离合
+Profile button	配置切换键
+Scroll mode button	滚动模式键
+Scroll mode	滚动模式
+Scroll left	向左滚动
+Scroll right	向右滚动
+DPI cycle	循环 DPI
+DPI cycle up	向上循环 DPI
+DPI cycle down	向下循环 DPI
+DPI stage {}	DPI 档位 {}
+Sensitivity clutch {} DPI	灵敏度离合 {} DPI
+Next profile	下一个配置
+Previous profile	上一个配置
+Keyboard: type a key	键盘：输入按键
+Key: {}	按键：{}
+Program: {}	程序：{}
+Text: {}	文本：{}
+Macro: {} ({})	宏：{}（{}）
+{} (default)	{}（默认）
+Button assignment	按键分配
+Normal	普通层
+Layer	按键层
+No button is assigned to Hypershift yet, so this layer cannot be reached. Assign Hypershift to a button in the normal layer first.	尚未分配 Hypershift 按键，此层暂时无法启用。请先在普通层指定一个 Hypershift 按键。
+Assign {}	分配：{}
+Function	功能
+Sleep, Power and Wake send the system's power keys, like the keys on some keyboards. Windows decides what happens (sleep, shut down, wake).	休眠、电源与唤醒会发送系统电源键，具体行为由 Windows 电源设置决定。
+Key combination	组合键
+Press Enter to save	按 Enter 保存
+Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, and the punctuation keys. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.	支持字母、数字、f1-f24、enter、esc、space、方向键及标点键等。修饰键：ctrl、shift、alt、win，例如 ctrl+shift+c。
+Playback	播放方式
+Repeat count	重复次数
+The macro plays from the mouse's own memory, so it works without any software. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press.	宏保存在鼠标内，无需软件运行。按住循环在松开后停止；按下切换可开始或停止；逐步播放每次执行一步。
+This mouse has no macro memory, so the tray app plays the macro when the button is pressed (Synapse does the same for such a mouse): keep the tray running. The button sends one of the keys F13 to F24, which the tray turns into the macro. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press.	此鼠标没有宏内存，需保持托盘运行。按键发送 F13–F24，由托盘播放宏。支持按住循环、按下切换及逐步播放，与雷云一致。
+Starts {} when the button is pressed. Click Program again to choose another one.	按下按键时启动 {}。再次点击程序可重新选择。
+Choose the program in the dialog. The button then starts it, or opens the file, when pressed.	在对话框选择程序或文件，之后按下按键即可打开。
+The tray app does the starting (the mouse sends one of the keys F13 to F24, which the tray turns into the launch), so keep it running. Windows shortcuts need no program: assign them as Keyboard keys, e.g. win+d.	程序由托盘通过 F13–F24 触发，请保持托盘运行。Windows 快捷键可直接设置为键盘功能，例如 win+d。
+Text to type	要输入的文本
+The tray app types the text when the button is pressed, as Unicode characters, so any keyboard layout and any character work. Keep the tray running.	按下按键时由托盘输入 Unicode 文本，支持中文及不同键盘布局。请保持托盘运行。
+While this button is held, the Hypershift layer is active: all other buttons use their Hypershift assignment.	按住此键时启用 Hypershift，其他按键使用该层的分配。
+The button does nothing.	此按键不执行任何操作。
+The button's own function. Assignments are stored in the mouse (onboard profile 1), so they work without any software running.	使用按键原本的功能。分配保存在板载配置 1 中，无需软件运行。
+Macros	宏
+Stop recording	停止录制
+Record a macro to assign it to a mouse button. Key presses, mouse buttons and pauses are included.	录制宏后可将其分配给鼠标按键。录制包含键盘、鼠标按键及操作间隔。
+Record new macro	录制新宏
+Record again	重新录制
+Delete	删除
+Name	名称
+Steps: {}	步骤：{}
+Recording for {} s: {} events so far. Press keys and mouse buttons (the delays between them are recorded too), then click Stop or press Esc.	已录制 {} 秒，共 {} 个事件。按下键盘或鼠标按键，操作间隔也会保存。点击停止或按 Esc 结束。
+{}  ·  id {}  ·  {} bytes	{}  ·  ID {}  ·  {} 字节
+Macro memory in the mouse: {} of {} bytes free. Steps can also be edited in the config file ([[macros]]).	鼠标宏内存：剩余 {} / {} 字节。也可在配置文件 [[macros]] 中编辑步骤。
+This mouse has no macro memory, so macros are played by the tray app (like Synapse does for it); up to {} different bindings. Steps can also be edited in the config file ([[macros]]).	此鼠标由托盘播放宏，最多 {} 个不同绑定。也可在配置文件 [[macros]] 中编辑步骤。
+Steps can also be edited in the config file ([[macros]]).	也可在配置文件 [[macros]] 中编辑步骤。
+Turbo	连发
+Repeat the function while the button is held	按住按键时重复执行功能
+Repeat rate	连发频率
+Tray app	托盘程序
+Start at login	开机自启
+Run the tray app when you sign in	登录 Windows 时启动托盘程序
+Battery refresh	电量刷新间隔
+How often the tray icon reads the battery while you use the mouse	使用鼠标时，托盘读取电量的时间间隔
+Open config file	打开配置文件
+Re-import from mouse	从鼠标重新导入
+Re-apply everything	重新写入全部设置
+Refresh	刷新
+Re-import rebuilds the config from what the mouse has stored. Re-apply writes every setting of the config to the mouse again.	重新导入会用鼠标板载设置重建配置；重新写入会将配置文件的全部设置写入鼠标。
+Onboard profile	板载配置
+Profile in use	当前配置
+Buttons and Dynamic Sensitivity are written to this onboard profile	按键与动态灵敏度将写入此板载配置
+This mouse reports a single onboard profile, so there is nothing to switch to. The selector is here for Razer mice that hold several.	此鼠标只有一个板载配置，无需切换。支持多个配置的型号可在此选择。
+The mouse holds {} of {} profiles. Selecting an empty slot creates it and writes this config to it.	已使用 {} / {} 个配置槽。选择空槽会创建配置并写入当前设置。
+Dongle pairing	接收器配对
+not connected	未连接
+connected	已连接
+state unknown	状态未知
+Paired device	已配对设备
+none reported	未检测到
+Pairing mode is on: switch the mouse off and on (or plug the dongle in next to it). A newly paired mouse shows up above.	配对模式已开启，请在接收器旁重启鼠标，或将接收器插到鼠标旁。成功后显示在上方。
+Cancel pairing	取消配对
+Pair a device	配对设备
+Yes, unpair	确认解除配对
+Unpair this mouse	解除此鼠标配对
+Auto-pairing	自动配对
+Let the dongle pair with a compatible mouse by itself	允许接收器自动配对兼容鼠标
+Same commands as Synapse's device pairing. Unpairing makes the dongle forget the mouse; it stops working until paired again, so use it only to move the mouse to another dongle.	配对命令与雷云一致。解除后鼠标将停止工作，直至重新配对；请仅在更换接收器时使用。
+Device	设备
+via its wireless dongle	通过无线接收器
+wired	有线
+wireless	无线
+none opened yet	尚未打开设备
+Mouse firmware	鼠标固件
+Dongle firmware	接收器固件
+Serial	序列号
+Config file	配置文件
+State	状态
+Version	版本
+changes pending (mouse asleep)	等待写入（鼠标休眠中）
+mouse asleep	鼠标休眠中
+Diagnostics	诊断
+after a crash, crash.txt in the config file's folder; freenapse --log records every exchange with the mouse in hid.log there	崩溃记录位于配置目录的 crash.txt。使用 freenapse --log 可将鼠标通信记录到同目录的 hid.log。
+About	关于
+freenapse runs without system services. Onboard settings stay in the mouse; software actions need the tray app running.	freenapse 无需系统服务。板载设置保存在鼠标中；软件功能需托盘运行。
+Supported mice	支持的鼠标
+Website	网站
+Source code	源代码
+License	许可证
+every mouse and how far freenapse goes with it	查看各型号支持的功能
+downloads, changelog and guides	下载、更新记录与指南
+MIT, by MatthewSaintbull. Not affiliated with Razer Inc.	MIT 许可证，原作者 MatthewSaintbull。非雷蛇官方软件。
+Esc closes this window; the tray icon stays.	按 Esc 关闭窗口，托盘继续运行。
+{} buttons	{} 个按键
+lighting	灯光
+no battery	无电池
+verified, every setting is written	已验证，可写入支持的设置
+not verified: writes allowed by you, for testing	未经验证：你已允许测试写入
+not verified: read-only	未经验证：只读
+none connected	未连接设备
+On: changes you make here, in the tray and with the CLI are written to this mouse	已开启：界面、托盘及命令行的修改会写入此鼠标
+Off: freenapse only reads this mouse. Switch on to test writes on it, at your own risk	已关闭：仅允许读取。开启可测试写入，风险自负
+Allow writes to this mouse	允许写入此鼠标
+This applies to this model only (its product id); any other unverified mouse stays read-only. After testing, please report what the mouse accepted and refused in a "New mouse" issue so it can be marked verified.	仅对此产品 ID 生效，其他未验证型号仍为只读。测试后可提交 New mouse issue，说明成功与失败的设置。
+Tested write by write on the mouse and read back. freenapse writes to these without asking.	已逐项实测写入并读回，可直接写入。
+Being tested	正在测试
+An owner has read back part of the settings. Writes need the owner's opt-in: the switch above with the mouse connected.	已有用户验证部分设置。需连接鼠标并开启上方授权开关才可写入。
+Product id, polling command and DPI ceiling are known; status and probe work, every write is refused until its owner allows them with the switch above to test the mouse.	已知产品 ID、回报率命令与 DPI 上限，可读取状态和探测。写入需通过上方开关授权测试。
+Any other Razer mouse	其他雷蛇鼠标
+It opens read-only with the classic polling command and a 30000 DPI ceiling assumed. To add it: run freenapse probe, paste the output into a "New mouse" issue on GitHub, then test the writes and send its row of src/device.rs (CONTRIBUTING.md has the steps).	默认只读，暂按传统回报率命令与 30000 DPI 上限处理。运行 freenapse probe 后提交 New mouse issue，再按 CONTRIBUTING.md 测试并补充设备表。
+Same list online	在线设备列表
+New mouse issue	反馈新型号
+Feature status	功能状态
+What freenapse does today compared with Razer Synapse 4. Done is verified on the mouse; Partial works with limits; Planned is on the list; No is out of scope.	对比雷云 4：已完成表示经过实测；部分支持表示有限制；计划中表示待实现；不支持表示不在范围内。
+DPI stages and active stage	DPI 档位与当前档位
+up to 5 stages, CLI, config and this window	最多 5 档，支持命令行、配置与界面
+Live DPI	即时 DPI
+from 100 up to the mouse's maximum (20000 to 45000 by model), 1 DPI steps	100 至型号上限（20000–45000），精度 1 DPI
+Independent X/Y DPI	独立 X / Y 轴 DPI
+CLI, config (y_stages) and the X/Y toggle above	命令行、y_stages 配置与界面开关
+Polling rate 125..8000 Hz	125–8000 Hz 回报率
+8000 needs the HyperPolling dongle	8000 Hz 需要 HyperPolling 接收器
+Sensor rotation	传感器角度
+angle tune -30..30 degrees	角度范围 -30° 至 30°
+Classic / Natural / Jump presets and a custom curve editor, stored onboard	经典 / 自然 / 跳变与自定义曲线，板载保存
+Sensitivity Matcher	灵敏度匹配器
+software-only Synapse helper; set the DPI you want	雷云的软件辅助工具；可直接设置 DPI
+Smart Tracking 1/2/3 mm	智能追踪 1 / 2 / 3 mm
+lift-off 2..26 and landing 1..25, written in the same sequence Synapse uses; mice with the Focus Pro tracking page	抬升 2–26、落下 1–25，使用与雷云一致的写入顺序
+Surface calibration, mouse-mat presets	表面校准与鼠标垫预设
+only tried on the Viper V3 Pro, where Synapse offers none and the firmware refuses the commands	仅在 Viper V3 Pro 测试，雷云未提供且固件拒绝命令
+Read back current calibration	读回当前校准设置
+the asymmetric levels cannot be read, so "Keep current" leaves them as they are	非对称高度无法读回，保留当前设置会跳过写入
+Battery level and charging	电量与充电状态
+tray icon, window header, CLI	托盘、窗口与命令行
+Low battery notification	低电量通知
+threshold in config and window	配置文件与界面均可设置阈值
+Idle sleep timer	闲置休眠计时
+1..15 minutes	1–15 分钟
+Low power mode threshold	低功耗阈值
+5..100 %; the firmware ignores it at 2000 Hz and above, like Synapse	5–100%；2000 Hz 及以上固件忽略此项，与雷云相同
+Dongle LED mode	接收器指示灯模式
+HyperPolling dongle	HyperPolling 接收器
+Button remapping	按键重映射
+every button of the mouse's layout, normal and Hypershift layer, onboard	支持普通层与 Hypershift 层的板载按键分配
+Button functions	按键功能
+mouse, keyboard with modifiers, media, DPI stage / cycle, Hypershift, disabled	鼠标、组合键、多媒体、DPI、Hypershift、禁用
+Double-click, turbo, system keys	双击、连发与系统按键
+double click, turbo with a repeat rate, sleep / power / wake	双击、可调连发、休眠 / 电源 / 唤醒
+Profile switch button	配置切换按键
+the profile functions can be bound to any button; they only do something on a mouse that holds several onboard profiles	可绑定任意按键，仅对多板载配置鼠标有效
+record here or write steps in the config; once / N times / held / toggle / sequence. Stored onboard when the mouse has macro memory, otherwise played by the tray app, like Synapse does	支持录制、配置编辑与五种播放方式；优先板载保存，否则由托盘播放
+Program and Text buttons	程序与文本按键
+start a program or open a file / URL, type a text; played by the tray app like macros. Windows shortcuts are plain Keyboard keys (win+d)	由托盘启动程序、文件或网址及输入文本；Windows 快捷键可直接绑定
+App and device	应用与设备
+Settings window, immediate apply	设置界面与即时写入
+pending while the mouse sleeps, written when it wakes	休眠时暂存，唤醒后写入
+Tray icon	托盘图标
+battery, DPI stage, polling rate menu	电量、DPI 档位与回报率菜单
+Config file, import, re-apply	配置文件、导入与重新写入
+registry Run key	注册表 Run 项
+Firmware and serial numbers	固件版本与序列号
+mouse and dongle	鼠标与接收器
+Onboard profile selection	板载配置选择
+config, CLI and the gear page; a mouse that reports one profile accepts only 1	支持配置、命令行与设置页；单配置鼠标只接受 1
+pair, cancel, unpair and auto-pairing from the gear page and the CLI	设置页与命令行支持配对、取消、解除与自动配对
+Bluetooth	蓝牙
+no verified mouse uses it yet; kept for the ones that do	尚无已验证蓝牙型号，保留支持计划
+Other Razer mice	其他雷蛇鼠标
+a device table decides what each model accepts: verified, being tested or read-only, see the Devices page	按设备表区分已验证、测试中及只读，见设备页
+Firmware update	固件更新
+use Razer's updater once if you need it	需要时使用雷蛇官方更新工具
+Chroma lighting	Chroma 灯光
+off, static, breathing and spectrum per zone on mice with LEDs (Basilisk V2); no wave or per-key frames	带灯型号支持分区关闭、常亮、呼吸与光谱，不支持波浪或逐键帧
+Account, cloud	账号与云同步
+telemetry too; by design	不提供账号、云同步和遥测
+Next release: done	下一版：已完成
+Previous release	上一版本
+Later	后续计划
+Not planned	暂无计划
+Macros: record on the Customize tab (keys, mouse buttons, wheel, delays) and bind with the five playback options. On a mouse without macro memory the tray app plays them from an F13..F24 key, as Synapse does; verified: slot key read back from the mouse, key press played the macro.	宏：支持键盘、鼠标、滚轮与延时录制及五种播放方式。无宏内存时通过 F13–F24 触发托盘播放；原项目已验证槽位读回与按键播放。
+Dongle pairing: pair, cancel, unpair on the gear page and in the CLI; verified: paired list, pairing mode start and cancel (unpair not run on purpose; auto-pairing not supported by this dongle).	接收器配对：支持配对、取消与解除。原项目验证了配对列表及模式开关；未实测解除，测试接收器不支持自动配对。
+Double-click, turbo and system keys; Dynamic Sensitivity with a curve editor; independent X/Y DPI; onboard profile selection; Calibration tab rebuilt on Synapse's engine for the Focus Pro tracking page.	双击、连发、系统按键、动态灵敏度曲线、独立 X / Y DPI 与板载配置选择；校准页采用与雷云一致的 Focus Pro 参数。
+Program and Text buttons: start a program or type a text with a button; the tray app plays them like macros. Hot-plug and wake-up reconnect, the config file re-applied when edited, and a once-a-day update notice.	程序与文本按键由托盘执行；支持热插拔与唤醒重连、配置修改后重新应用及每日更新提醒。
+A product table so other Razer mice sharing this protocol can be added without code changes.	通过产品表添加使用相同协议的雷蛇鼠标。
+Single-file signed download.	提供带签名的单文件下载。
+Bluetooth connection support for mice that have it.	支持具备蓝牙功能的鼠标。
+Razer account, cloud profile sync, telemetry, firmware updates and Sensitivity Matcher. The point of freenapse is to do without them.	不计划加入雷蛇账号、云同步、遥测、固件更新与灵敏度匹配器，以保持轻量。
+Recording: press keys and mouse buttons, then click Stop or press Esc	正在录制：按下键盘或鼠标按键，点击停止或按 Esc 结束
+Nothing recorded; the macro is unchanged	没有录到操作，宏保持不变
+Unpairing stops the mouse working until it is paired again. Click "Yes, unpair" to confirm	解除配对后鼠标将停止工作，直至重新配对。点击确认解除配对继续
+Allow writes to an unverified mouse	允许写入未经验证的鼠标
+Writes to this mouse are on: changes you make are now sent to it	已允许写入：之后的修改会发送到此鼠标
+This mouse is read-only again	此鼠标已恢复只读
+The tray app will start at login	已启用开机自启
+Autostart disabled	已关闭开机自启
+No macros yet: record one in the MACROS section below	尚无宏，请先在下方宏区域录制
+Program to start with this button	选择此按键要启动的程序
+Saving to the mouse...	正在写入鼠标…
+DPI saved to the mouse	DPI 已写入鼠标
+Polling rate saved to the mouse	回报率已写入鼠标
+Tracking settings saved to the mouse	追踪设置已写入鼠标
+Dynamic Sensitivity saved to the mouse	动态灵敏度已写入鼠标
+Lighting saved to the mouse	灯光已写入鼠标
+Onboard profile selected and the config written to it	已切换板载配置并写入设置
+Button assignment saved to the mouse	按键分配已写入鼠标
+Macro stored in the mouse	宏已保存到鼠标
+Macro saved; the tray app plays it when its button is pressed	宏已保存，按下绑定按键时由托盘播放
+Macro deleted	宏已删除
+Dongle in pairing mode: switch the mouse off and on next to it	接收器已进入配对模式，请在旁边重启鼠标
+Pairing mode cancelled	已取消配对模式
+Unpaired. Use "Pair a device" to pair the mouse again	已解除配对。请使用配对设备重新连接
+Auto-pairing setting saved to the dongle	自动配对设置已写入接收器
+Saved to the mouse	已写入鼠标
+Not on the mouse yet	尚未写入鼠标
+The mouse is not connected. The change is in the config file and is written when the mouse is back.	鼠标未连接。修改已保存在配置文件中，重新连接后写入。
+Not saved to the mouse	写入鼠标失败
+This mouse is not verified, so freenapse only reads it. Your change is in the config file, not in the mouse. To write it, switch on "Allow writes to this mouse" on the Devices page.	此鼠标未经验证，目前仅允许读取。修改只保存到配置文件。需要写入时，请到设备页开启允许写入此鼠标。
+The mouse is asleep. Move it and the change is written.	鼠标正在休眠，移动后将自动写入修改。
+The mouse is up to date	鼠标设置已同步
+Pending changes applied to the mouse	待处理的设置已写入鼠标
+Reading the mouse...	正在读取鼠标…
+Config rebuilt from the mouse's onboard settings	已根据鼠标板载设置重建配置文件
+Config file error: {}	配置文件错误：{}
+Not changed: {}	修改未生效：{}
+The mouse rejected the change: {}. It is in the config file only.	鼠标拒绝修改：{}。设置仅保存在配置文件中。
+The change is in the config file, but writing it to the mouse failed: {}	设置已保存到配置文件，但写入鼠标失败：{}
+Not applied to the mouse: {}	未能应用到鼠标：{}
+Could not read the mouse: {}	无法读取鼠标：{}
+Pairing mode ended (no device paired within 90 s)	配对模式已结束（90 秒内没有设备配对）
+freenapse: connecting...	freenapse：正在连接…
+Settings...	设置…
+Re-apply config	重新应用配置
+Quit	退出
+Update to freenapse {}...	更新到 freenapse {}…
+Stage {}  ·  Active	档位 {}  ·  当前使用
+Stage {}  ·  X  ·  Active	档位 {}  ·  X  ·  当前使用
+Stage {}  ·  X	档位 {}  ·  X
+Left click (default)	左键（默认）
+Right click (default)	右键（默认）
+Middle click (default)	中键（默认）
+Back (default)	后退（默认）
+Forward (default)	前进（默认）
+DPI cycle (default)	循环 DPI（默认）
+DPI cycle up (default)	向上循环 DPI（默认）
+DPI cycle down (default)	向下循环 DPI（默认）
+Scroll mode (default)	滚动模式（默认）
+Scroll left (default)	向左滚动（默认）
+Scroll right (default)	向右滚动（默认）
+Sensitivity clutch {} DPI (default)	灵敏度离合 {} DPI（默认）
+{} · turbo {}/s	{} · 每秒连发 {} 次
+{} (Hypershift)	{}（Hypershift 层）
+{} s	{} 秒
+speed	速度
+Wired, no battery	有线供电，无电池
+Battery {}% (charging)	电量 {}%（充电中）
+Battery {}%	电量 {}%
+Mouse asleep - move it	鼠标休眠中，请移动唤醒
+Mouse not found	未找到鼠标
+Mouse connection	鼠标连接
+Reading mouse...	正在读取鼠标…
+Read failed: retry	读取失败，请重试
+Checking the connection. You can still edit the settings below.	正在检查连接，仍可编辑下方设置。
+Move the mouse, check the dongle, then retry.	请移动鼠标并检查接收器，然后重试。
+Connect a supported Razer mouse or its USB dongle, then retry.	请连接受支持的雷蛇鼠标或其 USB 接收器，然后重试。
+Retry	重试
+Check the connection, then retry.	请检查连接后重试。
+{} failed (Win32 error {})	{} 失败（Win32 错误 {}）
+device returned status {}	设备返回状态：{}
+device returned unknown status {}	设备返回未知状态：{}
+Config error: {}	配置错误：{}
+Update {} available	发现更新 {}
+freenapse starts at login again	已修复 freenapse 开机自启
+The entry that starts freenapse at login was missing or pointed to another copy of freenapse.exe. It now starts this one.	原开机启动项缺失或指向其他 freenapse.exe，现已修复并指向当前程序。
+Saved the mouse's current settings as your config file	已将鼠标当前设置保存为配置文件
+Applied {} setting(s) to the mouse	已向鼠标应用 {} 项设置
+Mouse battery low	鼠标电量低
+{} at {}%. Plug it in.	{} 电量为 {}%，请连接充电线。
+Config file changed: written to the mouse	配置文件已更新，并已写入鼠标
+freenapse update	freenapse 更新
+Version {} is available. The tray menu has the link.	发现新版本 {}，可从托盘菜单打开下载链接。
+{}. Showing defaults; fix the file or press "Re-import from mouse" in Settings.	{}。当前显示默认值，请修复配置文件或在设置页点击从鼠标重新导入。
+Firmware {}.{}	固件 {}.{}
+fw {}.{}  ·  dongle {}.{}	固件 {}.{}  ·  接收器 {}.{}
+product id 0x{}  ·  connected	产品 ID 0x{}  ·  已连接
+product id 0x{}  ·  not connected	产品 ID 0x{}  ·  未连接
+product id 0x{}  ·  state unknown	产品 ID 0x{}  ·  状态未知
+Testing  ·  {}	测试中  ·  {}
+Read-only  ·  {}	只读  ·  {}
+Scroll up (default)	向上滚动（默认）
+Scroll down (default)	向下滚动（默认）
+Assign Left click	分配：左键
+Assign Right click	分配：右键
+Assign Middle click	分配：中键
+Assign Back	分配：后退
+Assign Forward	分配：前进
+Assign Scroll up	分配：向上滚动
+Assign Scroll down	分配：向下滚动
+Assign DPI button	分配：DPI 按键
+Assign DPI up	分配：提高 DPI
+Assign DPI down	分配：降低 DPI
+Assign Wheel tilt left	分配：滚轮左倾
+Assign Wheel tilt right	分配：滚轮右倾
+Assign Sensitivity clutch	分配：灵敏度离合
+Assign Profile button	分配：配置切换键
+Assign Scroll mode button	分配：滚动模式键

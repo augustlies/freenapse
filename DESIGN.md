@@ -1,3 +1,24 @@
+# freenapse 界面设计（2026-11-27）
+
+当前界面以 `npx getdesign@latest add claude` 生成的 [Claude 参考](claude/DESIGN.md) 为视觉来源，适配 Rust / Win32 / GDI 原生设置窗口。以下规则优先于本文后面的历史 Fluent 方案。
+
+- 暖米色画布 `#faf9f5`、侧栏 `#f5f0e8`、卡片 `#efe9de`、深色文字 `#141413`；珊瑚色 `#cc785c` 用于选中状态和主要操作。文字版强调色使用更深的 `#914a34`，避免浅色背景上对比度不足。
+- 参考中的白色按钮字在珊瑚色上对比度不足，原生控件改用深色文字。状态同时提供图标和文字。
+- 页面标题 28 px、常规字重、衬线字体；英文优先 Georgia，中文优先 Noto Serif CJK SC / 宋体。中文正文优先微软雅黑 UI，回退 Noto Sans CJK SC / 宋体。字体使用系统已安装版本，不分发商业字体。
+- 保留 freenapse 自有标志，不借用 Anthropic 品牌标志。以简洁色块表达层级，普通卡片无投影或塑料高光。
+- 卡片圆角 12 px、内边距 20 px，按钮高 40 px、选项高 32 px。桌面工具保留紧凑设置行，不照搬营销网站的 96 px 分区空白。
+- 设置标签列按可用宽度伸缩，长选项组与操作按钮组换行；换行后原始选项索引不变。单个超长选项保留完整原值，绘制时在控件内省略。宽度同时考虑常规与加粗字体，按钮使用实际绘制的加粗字体测量。
+- 按 ThinkUI 检查未连接、读取中、读取失败、休眠及内容溢出。连接提示区在重试期间保持尺寸，读取中禁用重复重试；错误响应与休眠分开显示，失败后清除过期电量，成功读取后恢复正常状态。
+- 错误与警告提示保留到手动关闭或被后续结果替换；成功提示仍自动消失。重试入口只读取设备，不重新写入设置。
+- 按 unslop-ui 删除四个重复副标题与标题旁的装饰图标，保留自动保存、未验证型号只读及雷云对比说明。无副标题时收起对应空白。宏空状态和关于文案只保留用途与运行条件。
+- `cargo build --features zh-cn` 生成简体中文图形界面；默认构建保持英文。翻译只在显示边界生效，配置键、HID 协议、命令行参数及用户输入不变。配置路径、序列号和宏名称按原文显示；底层诊断错误和 CLI 输出保留英文。
+- 中英文测试覆盖 980 / 1240 逻辑像素宽度、620 / 800 逻辑像素高度、100 / 125 / 150 / 200% 缩放、全部七个页面与六类测试状态的真实 GDI 绘制。预览中的型号、电量与长宏名称为测试夹具。离屏渲染测试不代替实鼠与实体 Windows 验证。
+- ThinkUI 参考图库未接入，本轮跳过参考查询；仅使用已读取的检查规范与项目现有 Claude 设计资料。
+
+---
+
+以下为保留的历史设计资料，涉及旧深色配色、尺寸和字体的内容不再作为当前视觉规范。
+
 # freenapse design system
 
 How the settings window should look and behave, and the plan to get there.
@@ -6,19 +27,14 @@ This is the contract for every UI change: before touching `src/ui/draw.rs`,
 below. Numbers are logical pixels (epx) unless stated; the window renders
 them at the monitor's DPI scale.
 
-Status: v1.1, 2026-10-28. Written after a research pass over the current
-Windows 11 / Fluent 2 guidance and the Steam, Xbox and GOG clients, and after
-measuring the build of that morning (section 2 describes that build, kept as
-the record of why). Phases 1 to 6 of section 7 are implemented; 7 to 10
-(keyboard model and tooltips, dialogs, DPI sweep, doc screenshots) are open.
+Status: v1.1, 2026-10-28. Written after a research pass over Windows 11 / Fluent 2 guidance and measurements of the settings window.
 
 ---
 
 ## 1. What the research says (digest)
 
 Primary sources are Microsoft's Windows app design pages (Fluent 2 applied to
-Windows 11), Fluent 2's elevation page, and reviews / case studies of the
-game clients. Full list in section 9.
+Windows 11) and Fluent 2's elevation page. Full list in section 9.
 
 ### 1.1 Principles that apply to a hardware settings app
 
@@ -70,25 +86,7 @@ game clients. Full list in section 9.
 - **Consistency beats novelty.** Match conventions users already know from
   Windows and the launchers; keep the same behaviour on every page.
 
-### 1.2 What the game clients actually do (2023 Steam, Xbox app, GOG Galaxy)
-
-- Dark theme throughout; one accent colour; flat surfaces with 1 px
-  separators; no gloss.
-- Left navigation (Steam's redesign case study, Xbox app) with the library as
-  a card / cover grid on the right; covers are the only "rich" element, the
-  chrome around them is quiet so the art stands out.
-- Portrait covers (Steam `library_600x900`), a hero banner behind the
-  selected game's detail, and the title revealed on hover or beneath the
-  cover.
-- Hover lifts the tile slightly and brightens it; the selected tile has a
-  strong outline.
-- Filters (installed / owned / platform) as chips above the grid, not badges
-  on every tile.
-- Critiques of all three: visual overload from repeated elements, wasted
-  empty space, oversized content that lowers the amount seen at once. The
-  guidance is restraint and density, not bigger.
-
-### 1.3 Why the 2026 "glass" trend does not mean sheen on cards
+### 1.2 Why the 2026 "glass" trend does not mean sheen on cards
 
 The 2026 glassmorphism guidance (and Apple's Liquid Glass) is about blurred,
 translucent *overlays* (navigation bars, sheets, floating panels) over rich
@@ -103,7 +101,6 @@ mouse render and the battery cell, nothing else.
 
 ## 2. The current build, measured against that
 
-Screenshots: `freenapse-ui-overview.png`, `f_games.png` (2560x1440 at 150 %).
 Contrast computed with the WCAG formula.
 
 ### 2.1 Contrast
@@ -152,23 +149,23 @@ and every hint uses the dim grey.
    bar pills, in the sidebar device card, and on the Power page. The title
    bar pills also look like buttons but are not. Keep one status area (the
    device card), make the Power page the detail, drop the pills.
-6. **Permanent footer "Changes are saved…"** uses 36 px on every page for a
+5. **Permanent footer "Changes are saved…"** uses 36 px on every page for a
    sentence the user reads once. Replace with a transient status line (shown
    for ~2 s after a write, with an icon) in the same place, otherwise
    empty, or fold it into the device card.
-7. **Wordmark with a green glow halo** reads as a gaming skin. A flat
+5. **Wordmark with a green glow halo** reads as a gaming skin. A flat
    wordmark (icon tile + "freenapse" in Body large semibold) with the
    subtitle in Caption at 60 % is calmer and still branded.
-8. **Launcher badge on every tile.** With 27 of 35 tiles saying "STEAM", the
+5. **Launcher badge on every tile.** With 27 of 35 tiles saying "STEAM", the
    badge is noise and covers art. Move the launcher to a filter chip row
    (All, Steam, Xbox, Epic, EA, Programs) and to the tile's hover state /
    details card; keep a tiny monochrome mark only for non-Steam sources if
    needed.
-9. **The mouse render on Customize** is a grey silhouette with a flat green
+5. **The mouse render on Customize** is a grey silhouette with a flat green
    left button and thin leader lines. It should be the hero of that page:
    top-down view with proper shading, a highlighted button that follows the
    selection, and labels in Body strong aligned to a grid, not scattered.
-10. **Selected navigation item** uses a filled green-tinted box plus a bar
+5. **Selected navigation item** uses a filled green-tinted box plus a bar
     plus green text; three signals for one state. Fluent uses the 3 x 16 px
     indicator on the left plus a subtle fill (white at 6 %), text stays
     primary.
@@ -282,10 +279,8 @@ track 4 with a 20 px knob (hit area 32), nav item 36, settings row 64
 (68 with a description), list row 40, title bar 32 (system caption), page
 header block 88, footer status 28.
 
-Content column: max width 1 064, left-aligned at the 24 px margin. Cards
-never stretch past it. On a wide window the right side stays empty (as in
-Windows Settings and the Xbox app's settings), except the Games grid and
-the mouse render, which may use the full width.
+Content column: max width 1 064, left-aligned at the 24 px margin. Cards never stretch past it. On a wide window the right side stays empty,
+except the mouse render, which may use the full width.
 
 ### 3.4 Geometry, elevation and materials
 
@@ -310,7 +305,7 @@ Segoe Fluent Icons (fallback Segoe MDL2 Assets), colour `text_2` at rest,
 icon. Sizes: 16 in rows, chips, buttons and nav; 20 for the page title;
 24 nowhere except empty states. One glyph per concept (the mouse glyph is
 Customize and the device; the speedometer is Performance; the battery is
-Power; the controller is Games; the flag is Roadmap; the gear is Settings).
+Power; the flag is Roadmap; the gear is Settings).
 
 ### 3.6 Motion
 
@@ -351,8 +346,7 @@ This is the only persistent place for link and battery.
 
 ### 4.4 Page header
 88 high. Title (Title 28) at the content margin, page icon 20 `text_2` to
-its left, subtitle Body `text_2` under it with 4 px gap. Right side: page
-level commands only (for example "Scan again" on Games). No status pills.
+its left, subtitle Body `text_2` under it with 4 px gap. Right side: page-level commands only. No status pills.
 
 ### 4.5 Card
 `card`, 1 px `stroke`, top highlight, radius 4, 16 padding. Optional title
@@ -400,19 +394,6 @@ Height 32, `field`, 1 px `stroke`, radius 4, 2 px `accent` bottom edge when
 focused (Fluent's pattern). Placeholder `text_3`. Search box carries a
 16 px search icon at the left.
 
-### 4.12 Tile (Games)
-150 x 212 cover area, radius 4, 1 px `stroke`. Title Body strong on a
-bottom gradient (black 0 to 70 %), one line, ellipsis; Caption `text_2`
-below for "1600 DPI · 2000 Hz" on profile tiles, nothing on installed
-tiles. No badge at rest. Hover: lift 2 px, shadow 8, 1 px `text_2` border,
-show the source Caption in the bottom-right. Selected: 2 px `accent` border
-and a 20 px check in a circle top-right. Gap 16. Grid columns: as many as
-fit the full content width; tiles do not stretch.
-
-### 4.13 Filter chip row (Games)
-Above the grid: "All · Steam · Xbox · Epic · EA · Programs" chips plus the
-search box at the right. Counts in Caption inside the chip ("Steam 27").
-
 ### 4.14 Status line (replaces the footer)
 28 high, Caption `text_2`, icon 16. Empty at rest. After a write to the
 mouse: check icon + "Saved to the mouse" for 2 s. On error: error icon +
@@ -425,7 +406,7 @@ Shown after 500 ms hover on icons, truncated text and sliders (value).
 ### 4.16 Dialog
 Centred, radius 8, `card`, shadow 64, smoke beneath. Title Subtitle,
 body Body, buttons right-aligned (primary last). Escape cancels, Enter
-confirms. Used for "Remove profile" and "Reset to defaults".
+confirms. Used for destructive actions and "Reset to defaults".
 
 ---
 
@@ -459,16 +440,6 @@ hero row (Display 40 percentage, battery cell with the only allowed
 reflection, "On battery" Caption), then rows for notification level, idle
 sleep, low power, dongle LED.
 
-### 5.4 Games
-Header with the "Scan again" standard button at the right. Card "Game
-profiles": description row, tile row with the "Add a program" tile as the
-last tile (dashed `stroke_strong` border, plus icon, "Add a program"),
-the selected profile's settings in a card under the tiles ("Profile:
-ARC Raiders" Body strong, rows for DPI, polling, Hypershift, with "Remove
-profile" as a destructive standard button at the bottom right). Card
-"Installed games": filter chip row + search, then the grid. Empty state:
-a 24 px icon, Body "No games found", Caption with what was scanned.
-
 ### 5.5 Roadmap
 List rows with a status icon (check / in progress / planned) and text; no
 cards per item.
@@ -480,10 +451,10 @@ cards per item.
 - **Keyboard.** Tab / Shift+Tab move through nav, then page controls in
   reading order; arrows move inside a group (nav list, chips, slider,
   stages). Space / Enter activate. Escape closes the assign card or dialog.
-  Ctrl+F focuses search on Games. F5 rescans. Focus ring: 2 px `text`
+  Focus ring: 2 px `text`
   outside the control's radius + 1 px `bg` inside, drawn only after a
   keyboard event (`WM_UPDATEUISTATE` style behaviour).
-- **Pointer.** Hand cursor only on buttons, tiles, links and nav items.
+- **Pointer.** Hand cursor only on buttons, links and nav items.
   Rows that are not actionable keep the arrow.
 - **Feedback.** Every write to the mouse shows the status line; a failed
   write shows the error inline and keeps the previous value in the control.
@@ -520,16 +491,15 @@ regress the previous one.
 4. **Controls**: toggle, chips, slider, text box, buttons to section 4
    with all states; hover invalidation per widget. Screenshot rest and a
    simulated hover (post `WM_MOUSEMOVE` through `cap.ps1`).
-5. **Games**: filter chips + search row, tiles without badges, hover lift,
    "Add a program" tile, profile detail card. Screenshot.
-6. **Customize hero**: new mouse render (shaded top-down, aligned labels,
+5. **Customize hero**: new mouse render (shaded top-down, aligned labels,
    selection follows), assignment rows. Screenshot.
-7. **Keyboard and tooltips**: focus order, focus ring, arrow keys in groups,
+5. **Keyboard and tooltips**: focus order, focus ring, arrow keys in groups,
    tooltip window. Test with keyboard only.
-8. **Dialogs and status**: Remove profile / Reset dialogs with smoke; status
+5. **Dialogs and status**: Remove profile / Reset dialogs with smoke; status
    line after writes; error state.
-9. **DPI sweep**: 100 / 125 / 150 / 200 % screenshots; fix clipping.
-10. **Docs**: README / FEATURES screenshots and this file's status line.
+5. **DPI sweep**: 100 / 125 / 150 / 200 % screenshots; fix clipping.
+5. **Docs**: README / FEATURES screenshots and this file's status line.
 
 Definition of done for every phase: build with zero warnings, 33+ tests
 pass, screenshots of every touched page captured with
@@ -565,13 +535,6 @@ Windows / Fluent (primary)
 - NavigationView (pane modes, breakpoints, margins): https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview
 - Design principles and "make apps great on Windows 11": https://learn.microsoft.com/windows/apps/get-started/best-practices and https://learn.microsoft.com/windows/apps/get-started/make-apps-great-for-windows
 - Fluent 2 elevation (shadow ramp 2 / 4 / 8 / 16 / 28 / 64): https://fluent2.microsoft.design/elevation
-
-Game clients
-- Steam desktop client redesign case study (consistent sidebar): https://www.maximilianlock.co.uk/post/steam-redesign
-- Steam UX analysis (visual overload, repetition): https://medium.com/design-bootcamp/gaming-on-steam-what-works-so-well-a-ux-analysis-965ca58f89f6
-- Steam 2023 client overhaul coverage: https://www.trustedreviews.com/news/steam-gets-a-major-ui-overhaul-4338016 and https://win.gg/news/steam-redesign-launches-brings-changes-to-steam-library-and-more/
-- Launchers compared (Steam, Xbox app layout, GOG filters): https://www.pcgamer.com/pc-gamings-many-launchers-reviewed-for-2024-steam-still-puts-the-rest-to-shame/ and https://plarium.com/en/blog/best-game-launchers/
-- Xbox PC app rebuild (faster, simpler navigation, 2026): https://propakistani.pk/2026/10/10/xbox-pc-app-to-get-major-overhaul-with-faster-loading-and-simpler-navigation/
 
 General 2026 guidance (secondary)
 - Dark mode practices (surface range, lighter = elevated, desaturated accents): https://www.onething.design/post/best-practices-for-dark-mode-ui-design and https://madegooddesigns.com/dark-mode-design/

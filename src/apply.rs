@@ -152,9 +152,8 @@ fn accel_differs(mouse: &Mouse, cfg: &Config) -> Result<bool> {
     Ok(false)
 }
 
-/// Apply the whole configuration. `polling_rate` lets the caller pick between
-/// the normal and the in-game rate. Returns a line per change made.
-pub fn apply(mouse: &Mouse, cfg: &Config, polling_rate: u16) -> Result<Vec<String>> {
+/// Apply the whole configuration, including its polling rate. Returns a line per change made.
+pub fn apply(mouse: &Mouse, cfg: &Config) -> Result<Vec<String>> {
     let mut changes = Vec::new();
     let spec = mouse.spec();
     cfg.validate_for(spec).map_err(HidError::Invalid)?;
@@ -183,9 +182,9 @@ pub fn apply(mouse: &Mouse, cfg: &Config, polling_rate: u16) -> Result<Vec<Strin
         }
     }
 
-    if mouse.polling_rate().ok() != Some(polling_rate) {
-        mouse.set_polling_rate(polling_rate)?;
-        changes.push(format!("polling -> {polling_rate} Hz"));
+    if mouse.polling_rate().ok() != Some(cfg.polling.rate) {
+        mouse.set_polling_rate(cfg.polling.rate)?;
+        changes.push(format!("polling -> {} Hz", cfg.polling.rate));
     }
 
     if mouse.spec().battery && mouse.idle_time()? != cfg.power.idle_seconds {
@@ -321,13 +320,12 @@ pub fn apply_macros(mouse: &Mouse, cfg: &Config) -> Result<Vec<String>> {
     Ok(changes)
 }
 
-/// Write the button layout of a game (or the base layout when `game` is None)
-/// for the normal layer. Returns true when anything was written.
-pub fn apply_game_buttons(mouse: &Mouse, cfg: &Config, game: Option<&crate::config::GameOverrides>) -> Result<bool> {
+/// Write the normal button layout. Returns true when anything was written.
+pub fn apply_buttons(mouse: &Mouse, cfg: &Config) -> Result<bool> {
     let mut written = false;
     let onboard = mouse.macro_support()?;
     for b in mouse.spec().buttons {
-        let spec = game.and_then(|g| g.buttons.get(b.name)).or_else(|| cfg.buttons.get(b.name));
+        let spec = cfg.buttons.get(b.name);
         let func = match spec.map(|s| parse_button(s)) {
             Some(Ok(Some(f))) => cfg.resolve_button(f, onboard),
             _ => b.default,

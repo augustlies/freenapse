@@ -1,3 +1,5 @@
+[简体中文说明](README.zh-CN.md) · 中文构建：`cargo build --release --features zh-cn`
+
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logo-wordmark.svg">
   <img src="assets/logo-wordmark-light.svg" alt="freenapse" width="360" height="80">
@@ -54,8 +56,7 @@ runtime dependencies, no installer and no services:
 
 Everything freenapse sets is written to the mouse's **onboard memory**, so the
 settings survive reboots and work on any computer with nothing running at all.
-The tray app only adds live battery display, quick switching and the in-game
-polling rate.
+The tray app adds live battery display and quick switching.
 
 freenapse is an independent open-source project. It is not affiliated with,
 endorsed by or supported by Razer Inc. Razer, Razer Synapse and the mouse names are
@@ -77,25 +78,23 @@ its own profile.
 * DPI: up to 5 stages, active stage, live DPI (from 100 up to the mouse's maximum, 20000 to 45000 by model, in 1 DPI steps), independent X/Y
 * Dynamic Sensitivity: the onboard acceleration curve (Classic, Natural, Jump, or your own curve)
 * Polling rate: 125..8000 Hz, as far as the mouse and its link go (above 1000 Hz needs a HyperPolling mouse or dongle)
-* In-game polling rate: automatically switch to a higher rate while a game is in the foreground
 * Power: idle sleep timeout (60..900 s), low power mode threshold (5..100 %, honoured by the firmware at 1000 Hz and below), battery level and charging state
 * Sensor: rotation, and on mice with the Focus Pro tracking page (the Viper V3 Pro so far) Smart Tracking 1..3 mm and the asymmetric cut-off (lift-off and landing levels), written exactly as Synapse does
 * HyperPolling dongle indicator LED mode
 * Onboard button remapping of every button the mouse has (normal and Hypershift layer): mouse buttons, double-click, turbo, keyboard keys with modifiers, media keys, DPI stage/cycle, system sleep / power / wake, macros, Hypershift
 * Macros: record keys, mouse buttons, wheel and delays in the window (or write the steps in the config); played once / N times / while held / toggle / as a sequence. A mouse with macro memory (Basilisk V2) stores them onboard; for one without (Viper V3 Pro, Pro Click V2 Vertical) the tray app plays them, as Synapse does
 * Program and Text buttons: a button starts a program (or opens a file or URL) or types a text, in any layout and with any characters; the tray app plays these like macros. Windows shortcuts such as Win+D need nothing special: they are keyboard keys, stored in the mouse
-* Game library and per-game profiles: the games installed with Steam, Epic Games, GOG, EA app, Battle.net, Riot, Ubisoft Connect, Rockstar and the Xbox app are listed automatically (read from the launchers' own files, no account or internet), and any other program can be picked with a file dialog; each game gets a DPI stage, polling rate and button layout, switched by the tray app with the foreground window
 * Dongle pairing: pair, cancel, unpair and auto-pairing
 * Lighting on mice with LEDs (Basilisk V2: logo and wheel): off, static, breathing, spectrum and brightness per zone
 * Tray icon with battery percentage, DPI stage and polling rate menu, low battery notification. It reconnects the moment the dongle is plugged in or the PC wakes, writes the config file to the mouse when you edit it by hand, and once a day asks GitHub whether a newer release exists (the only network request it makes; `check_updates = false` turns it off)
-* Settings window in the style of a game client (navigation pane with Customize / Performance / Calibration / Power / Games / Devices / Roadmap, Windows 11 style settings rows, game tiles with cover art; see DESIGN.md): every change is written to the mouse as you make it, no apply button
+* Settings window with Customize / Performance / Calibration / Power / Devices / Roadmap pages and Windows-style settings rows: every change is written to the mouse as you make it, no apply button
 * Firmware versions and serial numbers of mouse and dongle
 
 ## Settings window
 
 Click the tray icon (or run `freenapse ui`, or start `freenapse.exe` a second
 time) and the settings window opens: the same controls as Synapse's mouse
-page in a Steam / Xbox-app style layout (navigation pane with the device
+page in a native Windows-style layout (navigation pane with the device
 card, a page header, flat cards of settings rows in the Fluent 2 type ramp), drawn with
 plain GDI inside the same 1 MB executable.
 
@@ -103,9 +102,8 @@ plain GDI inside the same 1 MB executable.
 
 ![The Performance page: DPI stages, Dynamic Sensitivity and polling rate](assets/screenshot-performance.png)
 
-* **Customize**: pick a layer (Normal, Hypershift, or one per game), click a button in the list or on the mouse drawing, pick a function (default, mouse button or double-click, keyboard key with modifiers, DPI stage/cycle, media key, system sleep / power / wake, macro with its playback option, program, text, Hypershift, disabled). Mouse and keyboard functions have a Turbo toggle with a repeat rate. The MACROS section below records new macros (Stop or Esc ends the recording), renames and deletes them, and shows the macro memory left in the mouse.
+* **Customize**: pick a layer (Normal or Hypershift), click a button in the list or on the mouse drawing, pick a function (default, mouse button or double-click, keyboard key with modifiers, DPI stage/cycle, media key, system sleep / power / wake, macro with its playback option, program, text, Hypershift, disabled). Mouse and keyboard functions have a Turbo toggle with a repeat rate. The MACROS section below records new macros (Stop or Esc ends the recording), renames and deletes them, and shows the macro memory left in the mouse.
 * **Performance**: DPI stages (enable, count, value per stage via slider or typed, active stage, independent X and Y), Dynamic Sensitivity with the three presets and a drag-the-points curve editor, polling rate, sensor rotation.
-* **Games**: your game profiles as tiles (click one to set its DPI stage, polling rate, name and program, or jump to its button layout) and the installed games found in the launchers as a grid of cover tiles (Steam's library art, Xbox logos, otherwise the program's icon on a generated tile) with launcher filter chips and a search box: click a game to create its profile. The "Add a program" tile opens a file dialog for anything else. Below, the in-game polling rate that profiles use by default.
 * **Calibration**: Smart Tracking (1, 2 or 3 mm) or the asymmetric cut-off with Synapse's lift-off and landing level sliders. The page is shown for mice with the Focus Pro tracking page. Surface calibration and mouse-mat presets are not offered by Synapse for the mouse it is verified on (the Viper V3 Pro), so they are not here either.
 * **Power**: battery, notification threshold, idle sleep, low power mode, dongle LED.
 * **Devices**: the connected mouse and every mouse in the device table, grouped as verified, being tested and read-only, with product ids, DPI ceiling, polling rates and button count. For a connected mouse that is not verified yet, the "Allow writes to this mouse" switch is here.
@@ -121,7 +119,7 @@ See [FEATURES.md](FEATURES.md) for the full Synapse feature map and the USB prot
 ## Quick start
 
 ```
-freenapse.exe               # double-click: tray icon (battery, DPI stage, polling rate, per-game profiles, macros)
+freenapse.exe               # double-click: tray icon (battery, DPI stage, polling rate, macros)
 freenapse ui                # settings window (or click the tray icon)
 freenapse status            # see what the mouse currently has stored
 freenapse probe             # a mouse that is not verified yet? paste this into an issue (see FEATURES.md, Supported mice)
@@ -178,7 +176,6 @@ freenapse dongle-led 3                  dongle LED off
 freenapse buttons                       show the onboard button mapping
 freenapse macros                        macros stored in the mouse; macro-read / macro-write / macro-delete <id>
 freenapse pair-status                   paired devices; pair / pair-cancel / unpair --yes
-freenapse games                         installed games found in the launchers
 freenapse raw 07 80 02                  send a raw command (class, id, size, args in hex); raw -d ... goes to the dongle
 ```
 
@@ -194,14 +191,6 @@ back = "macro:1"            # macro:1:3 plays it 3 times; macro-held:1, macro-to
 id = 1
 name = "Reload and jump"
 events = ["press:r", "delay:80", "press:space"]
-
-[[games]]                   # per-game profile, applied by the tray app
-name = "Counter-Strike 2"
-exe = "cs2.exe"             # or dir = '<install folder>': any program started from inside it matches
-dpi_stage = 3
-polling = 8000
-[games.buttons]
-forward = "macro-held:1"
 ```
 
 ## Replacing Synapse

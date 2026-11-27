@@ -23,15 +23,15 @@ freenapse: one `freenapse.exe` (~0.9 MB: tray icon, settings window and CLI), no
 ### The settings window
 
 `freenapse.exe` carries a settings window with the controls of Synapse's mouse
-page in a game-client layout: a navigation sidebar (Customize / Performance /
-Calibration / Power / Games / Roadmap, Settings, and a device card with the
+page in a native Windows-style layout: a navigation sidebar (Customize / Performance /
+Calibration / Power / Devices / Roadmap, Settings, and a device card with the
 battery), a page header, and flat cards of settings rows following the
 Windows 11 / Fluent 2 guidance written down in DESIGN.md (tokens, type ramp,
 spacing, states).
-It is pure Win32 + GDI (cards, toggles, segmented chips, sliders, the game
-tiles and the mouse drawing are painted by hand with GradientFill / AlphaBlend
-for the subtle gradients, the tile hover shadow and the battery reflection; icons are glyphs of Segoe Fluent
-Icons; game covers are decoded with GDI+; only the text boxes are real EDIT
+It is pure Win32 + GDI (cards, toggles, segmented chips, sliders and the mouse
+drawing are painted by hand with GradientFill / AlphaBlend for subtle
+gradients and the battery reflection; icons are glyphs of Segoe Fluent
+Icons; only the text boxes are real EDIT
 controls), dark themed, per-monitor DPI aware. Like Synapse it has no apply
 button: each control writes its setting to the mouse (and to the config file)
 the moment it changes; while the mouse is asleep the change stays pending and
@@ -154,8 +154,7 @@ The 30000 DPI limit follows [Razer's Focus Pro 30K specification](https://mysupp
 Angle and Dynamic Sensitivity getters failed on that unit, so those commands
 and controls are disabled. Full sensor tracking and wireless 0x00B7 remain
 unverified. Both rows require the owner's opt-in (`[device] allow_unverified`) for writes;
-re-import preserves the choice. The shipped 8000 Hz in-game setting stays valid
-on a wired Viper V3 Pro but fails if a classic-polling mouse switches to it.
+re-import preserves the choice. An 8000 Hz polling rate is available only on devices and links that support HyperPolling.
 
 **Viper V2 Pro.** Probed by its owner through the bundled receiver in
 [issue #6](https://github.com/MatthewSaintBull/freenapse/issues/6) (firmware
@@ -198,7 +197,6 @@ Status at a glance and the release roadmap: [ROADMAP.md](ROADMAP.md).
 | Live DPI X/Y, from 100 up to the mouse's maximum (20000..45000, see the table above) in 1 DPI steps | onboard | ✅ | `0x04/0x05` / `0x04/0x85` |
 | Independent X/Y sensitivity | onboard | ✅ CLI `dpi x y`, config `dpi.y_stages`, window toggle | same |
 | Polling rate 125..8000 Hz | onboard | ✅ verified read (1000 Hz) | `0x00/0x40` set (sent twice, arg 0x00 then 0x01), `0x00/0xC0` get. Codes 8000=0x01 4000=0x02 2000=0x04 1000=0x08 500=0x10 250=0x20 125=0x40 |
-| In-game polling rate (boost while a game runs) | software | ✅ tray app switches while a game with a profile owns the foreground window; the game list is filled from the launchers (see below) | config `polling.game_rate`, `[[games]]` |
 | Dynamic Sensitivity (acceleration curve) | onboard | ✅ verified: state and mode read back, a custom curve written in 32 packets reads back exactly | `0x0b/0x10` state `[1, on]`, `0x0b/0x11` mode `[1, 0..3]`, `0x0b/0x13` curve `[1, mode, 250, offset, count, 8 x f32 LE]`; Synapse's order: state, then mode, then the curve (15 ms between packets). Presets Classic 0 / Natural 1 / Jump 2 are in the firmware; Custom 3 takes 250 multipliers indexed by speed 1..250, computed from control points with Synapse's monotone cubic spline (`src/accel.rs`) |
 | Rotation (angle tune) | onboard | ✅ verified read (`[01, 00, f6]` = off, -10°) | `0x0b/0x14` `[1, enabled, degrees as i8]`, get `0x0b/0x94 [1]` |
 | Sensitivity Matcher (match another mouse's DPI) | software only | ❌ (set the DPI you want) | |
@@ -241,14 +239,12 @@ All sensor commands start with class id 0 and PixArt sensor id 4 (`CALIBRATION_S
 |---|---|
 | Onboard profiles 1..5, profile selection | ✅ `profile.active`, `freenapse profile <n>`, gear page: creates the slot (`0x05/0x02`) when missing and activates it (`0x05/0x04`), then every button / acceleration command carries that id. The Viper V3 Pro reports 1 existing profile and a maximum of 1 (`0x05/0x80`, `0x05/0x8a`; list `0x05/0x81` = `[1, 1]`) and answers Failure to create, activate and get-active, so it accepts profile 1 only |
 | Cloud profiles | ❌ one config file |
-| Per-game automatic profile switching | ✅ `[[games]]`: DPI stage, polling rate and a button layout per game, written by the tray app while that game owns the foreground window and reverted when it ends (software-side, like Synapse). A game is matched by its install folder (`dir`: any program started from inside it) or by its program name (`exe`) |
-| Game library | ✅ local scan, no account: Steam (`libraryfolders.vdf` + `appmanifest_*.acf`), Epic Games (`ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item`, games only, no DLC), GOG Galaxy (`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`), EA app / Battle.net / Riot / Ubisoft Connect / Rockstar (their uninstall entries, by publisher, launchers excluded), Xbox app (`X:\XboxGames\*\Content\MicrosoftGame.config` on fixed drives); one entry per install folder, shown as cover tiles (Steam `appcache\librarycache` art, Xbox `MicrosoftGame.config` logos, otherwise the program's icon). Other programs: "Add a program..." file dialog. `src/library.rs`, `src/ui/art.rs`, `freenapse games` |
 | Chroma lighting | ✅ on mice with LEDs (Basilisk V2: logo and wheel): off, static, breathing (one colour or random) and spectrum per zone, one brightness, stored in the mouse. `[lighting]`, `freenapse lighting`, Performance page. Wave, reactive and per-key frames are not written. A mouse without LEDs gets no lighting section |
 | Firmware update | ❌ use Razer's updater once if needed |
 | Firmware version, serial number (mouse and dongle) | ✅ verified: dongle fw 1.11, serials |
 | Dongle pairing / unpairing | ✅ gear page and `freenapse pair / pair-cancel / unpair --yes / pair-status`, with Synapse's bytes: pairing mode `0x00/0x41` `[1 start / 4 cancel, pidHi, pidLo]`, unpair `0x00/0x42` `[pidHi, pidLo]`, scan `0x00/0x46` `[mode]`, auto-pairing `0x00/0x55` set / `0xd5` get, paired list `0x00/0xbf` `[count, (state, pidHi, pidLo)...]`, all addressed to the dongle |
 | Bluetooth | ❌ not implemented: freenapse talks to the cable or the 2.4 GHz dongle |
-| Razer account, telemetry, Razer Central | ❌ by design (the game library is read locally from the launchers instead) |
+| Razer account, telemetry, Razer Central | ❌ by design |
 
 ## Protocol reference
 

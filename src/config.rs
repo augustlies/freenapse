@@ -37,10 +37,6 @@ y_stages = []
 [polling]
 # Report rate in Hz: 125, 250, 500, 1000, 2000, 4000 or 8000 (8000 needs the HyperPolling dongle).
 rate = 1000
-# Optional: rate to switch to while one of the listed executables is in the foreground
-# (the tray app does this, like Synapse's "in-game polling rate"). Higher rates drain the battery faster.
-game_rate = 8000
-games = []          # e.g. ["cs2.exe", "valorant-win64-shipping.exe"]
 
 [power]
 # Seconds of inactivity before the mouse sleeps: 60..900.
@@ -113,20 +109,6 @@ check_updates = true
 # logo = "static:#00ff00"
 # wheel = "spectrum"
 
-# Per-game profiles (optional, one [[games]] block per program). While the program owns the
-# foreground window the tray app applies these and restores the settings above when you leave it.
-# The settings window's GAMES tab lists the games installed through Steam, Epic Games, GOG,
-# EA app, Battle.net, Riot, Ubisoft Connect, Rockstar and the Xbox app and fills these in.
-# [[games]]
-# name = "Counter-Strike 2"  # optional: shown in the settings window
-# exe = "cs2.exe"            # program file name; may be empty when dir is set
-# dir = 'C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive'
-#                            # optional: any program started from inside this folder counts as the game
-# dpi_stage = 3          # optional: DPI stage to activate (1..5)
-# polling = 8000         # optional: polling rate; omitted = polling.game_rate
-# [games.buttons]        # optional: button assignments for this game, same values as [buttons]
-# back = "macro:1"
-
 # Onboard macros (optional, one [[macros]] block each), stored in the mouse's macro memory and
 # bound with "macro:<id>" (play once), "macro:<id>:<n>" (n times), "macro-held:<id>",
 # "macro-toggle:<id>" or "macro-seq:<id>" in [buttons]. Steps: "press:<key>", "down:<key>", "up:<key>",
@@ -154,7 +136,6 @@ pub struct Config {
     pub buttons: BTreeMap<String, String>,
     pub tray: TrayConfig,
     pub lighting: LightingConfig,
-    pub games: Vec<GameConfig>,
     pub macros: Vec<MacroConfig>,
 }
 
@@ -191,21 +172,6 @@ impl LightingConfig {
     }
 }
 
-/// Settings applied while one program is in the foreground.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct GameConfig {
-    /// Display name; empty = the program name.
-    pub name: String,
-    /// Program file name (any case), e.g. "cs2.exe"; may be empty when `dir` is set.
-    pub exe: String,
-    /// Install folder: any program running from inside it matches. Empty = match `exe` only.
-    pub dir: String,
-    pub dpi_stage: Option<u8>,
-    pub polling: Option<u16>,
-    pub buttons: BTreeMap<String, String>,
-}
-
 /// An onboard macro: id, name and the steps in their text form (see [`crate::macros::parse_event`]).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -224,46 +190,6 @@ impl MacroConfig {
     pub fn bytes(&self) -> Vec<u8> {
         crate::macros::encode(&self.events().unwrap_or_default())
     }
-}
-
-impl GameConfig {
-    /// Name shown in the window and the tray tooltip.
-    pub fn label(&self) -> String {
-        if !self.name.trim().is_empty() {
-            return self.name.trim().to_string();
-        }
-        if !self.exe.trim().is_empty() {
-            return self.exe.trim().to_string();
-        }
-        self.dir.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("").to_string()
-    }
-
-    /// Identifies the entry while the tray app has it applied.
-    pub fn key(&self) -> String {
-        format!("{}|{}", self.exe.trim().to_lowercase(), crate::library::norm_dir(&self.dir))
-    }
-
-    /// True when the program at `path` (a full image path, or a bare file name) is this game.
-    pub fn matches(&self, path: &str) -> bool {
-        let p = crate::library::norm_dir(path);
-        let file = p.rsplit('\\').next().unwrap_or(&p);
-        let exe = self.exe.trim().to_lowercase();
-        if !exe.is_empty() && file == exe {
-            return true;
-        }
-        crate::library::is_inside(&p, &crate::library::norm_dir(&self.dir))
-    }
-}
-
-/// What the tray app applies while a game runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameOverrides {
-    /// [`GameConfig::key`] of the entry, for [`Config::game_by_key`].
-    pub key: String,
-    pub name: String,
-    pub polling: u16,
-    pub dpi_stage: Option<u8>,
-    pub buttons: BTreeMap<String, String>,
 }
 
 /// Which onboard profile freenapse writes to and reads from.
@@ -302,8 +228,6 @@ pub struct AccelConfig {
 #[serde(default)]
 pub struct PollingConfig {
     pub rate: u16,
-    pub game_rate: u16,
-    pub games: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -435,7 +359,7 @@ impl AccelConfig {
 }
 impl Default for PollingConfig {
     fn default() -> Self {
-        PollingConfig { rate: 1000, game_rate: 8000, games: vec![] }
+        PollingConfig { rate: 1000 }
     }
 }
 impl Default for PowerConfig {
@@ -506,9 +430,7 @@ impl Config {
         self.validate_for(crate::device::DeviceSpec::any_mouse())
     }
 
-    /// Validate with the DPI range and polling rates of this mouse. The in-game
-    /// rates only need a code the protocol knows: they are checked against the
-    /// mouse when the tray app switches to them.
+    /// Validate with the DPI range and polling rates of this mouse.
     pub fn validate_for(&self, spec: &crate::device::DeviceSpec) -> Result<(), String> {
         if self.dpi.stages.is_empty() || self.dpi.stages.len() > 5 {
             return Err("dpi.stages must have 1 to 5 entries".into());
@@ -528,10 +450,6 @@ impl Config {
         crate::accel::validate_points(&self.acceleration.curve).map_err(|e| format!("[acceleration] {e}"))?;
         if !spec.polling_rates.contains(&self.polling.rate) {
             return Err(format!("polling rate {} is not one of {}", self.polling.rate, spec.rates_text()));
-        }
-        let any_rate = crate::device::RATES_HYPERPOLLING;
-        if !any_rate.contains(&self.polling.game_rate) {
-            return Err(format!("polling rate {} is not one of 125/250/500/1000/2000/4000/8000", self.polling.game_rate));
         }
         if let Some(b) = self.lighting.brightness
             && b > 100
@@ -578,45 +496,19 @@ impl Config {
             }
             m.events()?;
         }
-        if !self.has_left_click(None) {
+        if !self.has_left_click() {
             return Err("no button would be a left click: keep \"left\" at its default or assign mouse:left to another button".into());
-        }
-        for g in &self.games {
-            if !self.has_left_click(Some(g)) {
-                return Err(format!("[[games]] {}: no button would be a left click while it runs", g.label()));
-            }
         }
         if self.soft_macro_slots().len() > crate::macros::MAX_SOFT_SLOTS {
             return Err(format!("at most {} different macro bindings are supported", crate::macros::MAX_SOFT_SLOTS));
         }
-        for g in &self.games {
-            if g.exe.trim().is_empty() && g.dir.trim().is_empty() {
-                return Err("every [[games]] entry needs an exe or a dir".into());
-            }
-            if let Some(s) = g.dpi_stage {
-                if s == 0 || s as usize > self.dpi.stages.len() {
-                    return Err(format!("[[games]] {}: dpi_stage {s} is not one of the {} stages", g.label(), self.dpi.stages.len()));
-                }
-            }
-            if let Some(p) = g.polling {
-                if !any_rate.contains(&p) {
-                    return Err(format!("[[games]] {}: polling rate {p} is not one of 125/250/500/1000/2000/4000/8000", g.label()));
-                }
-            }
-            for (k, v) in &g.buttons {
-                button_target(k).map_err(|e| format!("[[games]] {}: {e}", g.label()))?;
-                parse_button(v).map_err(|e| format!("[[games]] {}: {e}", g.label()))?;
-                self.check_macro_ref(v)?;
-            }
-        }
         Ok(())
     }
 
-    /// True when some button of the normal layer (with a game's overrides on
-    /// top) still clicks: a mouse with no left click cannot be used to fix it.
-    pub fn has_left_click(&self, game: Option<&GameConfig>) -> bool {
+    /// True when some button in the normal layer still clicks.
+    pub fn has_left_click(&self) -> bool {
         crate::device::CLICK_CODES.iter().any(|(name, code)| {
-            let spec = game.and_then(|g| g.buttons.get(*name)).or_else(|| self.buttons.get(*name));
+            let spec = self.buttons.get(*name);
             match spec.map(|s| parse_button(s)) {
                 None | Some(Ok(None)) => *code == 0x01,
                 Some(Ok(Some(f))) => f == ButtonFunction::mouse_button(0x01),
@@ -635,49 +527,6 @@ impl Config {
             }
         }
         Ok(())
-    }
-
-    /// Overrides for the program in the foreground, if any. `path` is its full
-    /// image path (a bare file name works too, matching by `exe` only).
-    pub fn game_for(&self, path: &str) -> Option<GameOverrides> {
-        if let Some(g) = self.games.iter().find(|g| g.matches(path)) {
-            return Some(self.overrides(g));
-        }
-        let file = path.rsplit(['\\', '/']).next().unwrap_or(path).to_lowercase();
-        if let Some(exe) = self.polling.games.iter().find(|g| g.to_lowercase() == file) {
-            return Some(self.legacy_overrides(exe));
-        }
-        None
-    }
-
-    /// The overrides of the entry with this [`GameOverrides::key`].
-    pub fn game_by_key(&self, key: &str) -> Option<GameOverrides> {
-        if let Some(g) = self.games.iter().find(|g| g.key() == key) {
-            return Some(self.overrides(g));
-        }
-        let exe = key.strip_prefix("polling:")?;
-        self.polling.games.iter().find(|g| g.to_lowercase() == exe).map(|g| self.legacy_overrides(g))
-    }
-
-    fn overrides(&self, g: &GameConfig) -> GameOverrides {
-        GameOverrides {
-            key: g.key(),
-            name: g.label(),
-            polling: g.polling.unwrap_or(self.polling.game_rate),
-            dpi_stage: g.dpi_stage,
-            buttons: g.buttons.clone(),
-        }
-    }
-
-    /// An entry of the old `polling.games` list: in-game polling rate only.
-    fn legacy_overrides(&self, exe: &str) -> GameOverrides {
-        GameOverrides {
-            key: format!("polling:{}", exe.to_lowercase()),
-            name: exe.to_string(),
-            polling: self.polling.game_rate,
-            dpi_stage: None,
-            buttons: BTreeMap::new(),
-        }
     }
 
     /// The macro with this id.
@@ -711,8 +560,7 @@ impl Config {
     /// slot i is played by the key F13 + i on mice without macro memory.
     pub fn soft_macro_slots(&self) -> Vec<(u16, Playback)> {
         let mut slots: Vec<(u16, Playback)> = Vec::new();
-        let specs = self.buttons.values().chain(self.games.iter().flat_map(|g| g.buttons.values()));
-        for s in specs {
+        for s in self.buttons.values() {
             if let Some(b) = parse_button(s).ok().flatten().and_then(|f| f.macro_binding()) {
                 if !slots.contains(&b) {
                     slots.push(b);
@@ -777,8 +625,6 @@ impl Config {
             ("[dpi]", "active", self.dpi.active.to_string()),
             ("[dpi]", "y_stages", format!("{:?}", self.dpi.y_stages)),
             ("[polling]", "rate", self.polling.rate.to_string()),
-            ("[polling]", "game_rate", self.polling.game_rate.to_string()),
-            ("[polling]", "games", format!("{:?}", self.polling.games)),
             ("[power]", "idle_seconds", self.power.idle_seconds.to_string()),
             ("[power]", "low_battery_percent", self.power.low_battery_percent.to_string()),
             ("[sensor]", "tracking", format!("{:?}", s.tracking)),
@@ -825,30 +671,6 @@ impl Config {
                 }
             }
         }
-        for g in &self.games {
-            out.push_str("\n[[games]]\n");
-            if !g.name.is_empty() {
-                out.push_str(&format!("name = {}\n", toml_str(&g.name)));
-            }
-            if !g.exe.is_empty() || g.dir.is_empty() {
-                out.push_str(&format!("exe = {}\n", toml_str(&g.exe)));
-            }
-            if !g.dir.is_empty() {
-                out.push_str(&format!("dir = {}\n", toml_str(&g.dir)));
-            }
-            if let Some(s) = g.dpi_stage {
-                out.push_str(&format!("dpi_stage = {s}\n"));
-            }
-            if let Some(p) = g.polling {
-                out.push_str(&format!("polling = {p}\n"));
-            }
-            if !g.buttons.is_empty() {
-                out.push_str("[games.buttons]\n");
-                for (k, v) in &g.buttons {
-                    out.push_str(&format!("{k:?} = {v:?}\n"));
-                }
-            }
-        }
         if !self.lighting.is_empty() {
             out.push_str("\n[lighting]\n");
             if let Some(b) = self.lighting.brightness {
@@ -868,15 +690,6 @@ impl Config {
     }
 }
 
-/// A TOML string: a literal ('...') when possible, so Windows paths stay readable.
-fn toml_str(s: &str) -> String {
-    if !s.contains('\'') && !s.chars().any(char::is_control) {
-        return format!("'{s}'");
-    }
-    toml::Value::String(s.to_string()).to_string()
-}
-
-/// `[[0, 1.0], [20, 1.1]]`
 pub fn curve_toml(points: &[(u8, f32)]) -> String {
     let items: Vec<String> = points.iter().map(|(x, y)| format!("[{x}, {y:?}]")).collect();
     format!("[{}]", items.join(", "))
@@ -1323,15 +1136,6 @@ mod tests {
     }
 
     #[test]
-    fn shipped_config_stays_valid_for_a_wired_mouse_with_a_wireless_game_rate() {
-        let cfg: Config = toml::from_str(DEFAULT_TOML).unwrap();
-        assert_eq!(cfg.polling.game_rate, 8000);
-        cfg.validate_for(&crate::device::DeviceSpec::lookup(0x00C0)).unwrap();
-        let omitted: Config = toml::from_str("[polling]\nrate = 500\n").unwrap();
-        assert_eq!(omitted.polling.game_rate, 8000);
-    }
-
-    #[test]
     fn validate_against_a_spec() {
         use crate::device::DeviceSpec;
         let mut c = Config::default();
@@ -1344,21 +1148,23 @@ mod tests {
         let small = DeviceSpec::lookup(0x00A6);
         let e = c.validate_for(&small).unwrap_err();
         assert!(e.contains("35000") && e.contains("30000"), "{e}");
-        // The classic polling command has no 2000 Hz; the in-game rate is not held to the mouse's list.
         c.dpi.stages = vec![400];
         c.polling.rate = 2000;
         c.validate().unwrap();
         let e = c.validate_for(&wired).unwrap_err();
         assert!(e.contains("2000") && e.contains("125/500/1000"), "{e}");
         c.polling.rate = 1000;
-        c.polling.game_rate = 8000;
-        c.validate_for(&wired).unwrap();
-        c.polling.game_rate = 3000;
-        assert!(c.validate_for(&wired).is_err());
-        // The unknown fallback is held to its own, conservative ranges.
-        c.polling.game_rate = 8000;
         c.dpi.stages = vec![30001];
         assert!(c.validate_for(&DeviceSpec::unknown(0x0123)).is_err());
+    }
+
+    #[test]
+    fn legacy_game_settings_are_ignored() {
+        let old = "[polling]\nrate = 500\ngame_rate = 8000\ngames = [\"cs2.exe\"]\n[[games]]\nexe = \"cs2.exe\"\n";
+        let cfg: Config = toml::from_str(old).unwrap();
+        assert_eq!(cfg.polling.rate, 500);
+        cfg.validate().unwrap();
+        assert!(!cfg.render().contains("[[games]]"));
     }
 
     #[test]
@@ -1423,7 +1229,6 @@ mod tests {
         c.acceleration.mode = "custom".into();
         c.acceleration.curve = vec![(0, 0.5), (30, 1.0), (105, 1.5)];
         c.profile.active = 3;
-        c.polling.games = vec!["cs2.exe".into()];
         c.sensor.tracking = "smart".into();
         c.sensor.asymmetric = true;
         c.sensor.lift = 14;
@@ -1433,31 +1238,6 @@ mod tests {
         c.buttons.insert("hypershift.forward".into(), "key:ctrl+c".into());
         c.buttons.insert("middle".into(), "macro:2:3".into());
         c.macros.push(MacroConfig { id: 2, name: "Reload \"fast\"".into(), events: vec!["press:r".into(), "delay:80".into()] });
-        let mut g = GameConfig { exe: "cs2.exe".into(), dpi_stage: Some(1), polling: Some(4000), ..Default::default() };
-        g.buttons.insert("back".into(), "macro-held:2".into());
-        c.games.push(g);
-        c.games.push(GameConfig { exe: "valorant.exe".into(), ..Default::default() });
-        c.games.push(GameConfig {
-            name: "Rocket League®".into(),
-            dir: "C:\\Steam\\steamapps\\common\\rocketleague".into(),
-            polling: Some(2000),
-            ..Default::default()
-        });
-        c.games.push(GameConfig { name: "It's \"quoted\"".into(), exe: "q.exe".into(), ..Default::default() });
-        let text = c.render();
-        let back: Config = toml::from_str(&text).unwrap();
-        assert_eq!(back, c);
-        back.validate().unwrap();
-        assert_eq!(c.game_for("CS2.EXE").unwrap().polling, 4000);
-        assert_eq!(c.game_for("valorant.exe").unwrap().polling, 8000);
-        assert!(c.game_for("notepad.exe").is_none());
-        assert_eq!(c.game_for("C:\\Games\\CS2\\bin\\win64\\cs2.exe").unwrap().polling, 4000);
-        let rl = c.game_for("c:\\steam\\steamapps\\common\\RocketLeague\\Binaries\\Win64\\RocketLeague.exe").unwrap();
-        assert_eq!((rl.polling, rl.name.as_str()), (2000, "Rocket League®"));
-        assert_eq!(c.game_by_key(&rl.key).unwrap().polling, 2000);
-        assert!(c.game_for("C:\\Steam\\steamapps\\common\\rocketleague2\\x.exe").is_none());
-        c.polling.games = vec!["Old.exe".into()];
-        assert_eq!(c.game_by_key(&c.game_for("old.exe").unwrap().key).unwrap().polling, 8000);
         assert_eq!(c.next_macro_id(), 1);
     }
 
@@ -1493,10 +1273,6 @@ mod tests {
         c.validate().unwrap();
         c.buttons.insert("hypershift.left".into(), "key:b".into());
         c.validate().unwrap();
-        let mut g = GameConfig { exe: "x.exe".into(), ..Default::default() };
-        g.buttons.insert("back".into(), "key:c".into());
-        c.games.push(g);
-        assert!(c.validate().is_err(), "game layer loses the only left click");
     }
 
     #[test]

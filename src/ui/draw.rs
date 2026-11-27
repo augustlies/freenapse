@@ -9,7 +9,6 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::{POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, HICON};
 
 pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
@@ -25,42 +24,30 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     ch(0) | (ch(8) << 8) | (ch(16) << 16)
 }
 
-/// Colour tokens of the window (DESIGN.md section 3.1): a dark neutral ramp
-/// where lighter means more elevated, and one green accent.
-/// Text on the accent is always `ON_ACCENT` (white on the accent fails contrast).
+/// Claude reference palette adapted to a native settings window.
+/// See DESIGN.md and claude/DESIGN.md. Dark ink on coral meets 4.5:1.
 pub mod theme {
     use super::rgb;
-    /// Window base: navigation pane and title region.
-    pub const BG: u32 = rgb(0x11, 0x11, 0x12);
-    /// Content area behind the cards.
-    pub const PANEL: u32 = rgb(0x16, 0x16, 0x17);
-    /// Card / list backplate, and its hover shade.
-    pub const CARD: u32 = rgb(0x1c, 0x1c, 0x1e);
-    pub const CARD_TOP: u32 = rgb(0x20, 0x20, 0x22);
-    pub const CARD_HI: u32 = rgb(0x22, 0x22, 0x24);
-    /// Text boxes, chips at rest, standard buttons; and their hover shade.
-    pub const FIELD: u32 = rgb(0x26, 0x26, 0x28);
-    pub const FIELD_HI: u32 = rgb(0x2c, 0x2c, 0x2e);
-    /// 1 px outline of cards and fields.
-    pub const LINE: u32 = rgb(0x2a, 0x2a, 0x2c);
-    /// Control boundary that must be seen (toggle off, slider track): 3:1 on a card.
-    pub const TRACK: u32 = rgb(0x3c, 0x3c, 0x3f);
-    /// Hairline between settings rows.
-    pub const DIVIDER: u32 = rgb(0x23, 0x23, 0x25);
-    pub const TEXT: u32 = rgb(0xf3, 0xf3, 0xf3);
-    /// Secondary text (7:1 on a card).
-    pub const MUTED: u32 = rgb(0xa9, 0xaa, 0xad);
-    /// Tertiary text: placeholders and disabled only (3.9:1).
-    pub const DIM: u32 = rgb(0x7c, 0x7d, 0x81);
-    pub const ACCENT: u32 = rgb(0x1d, 0xb9, 0x54);
-    /// Primary button pressed / hover.
-    pub const ACCENT_DK: u32 = rgb(0x18, 0x9b, 0x47);
-    pub const ACCENT_HI: u32 = rgb(0x25, 0xcf, 0x61);
-    /// Text and icons on an accent fill.
-    pub const ON_ACCENT: u32 = rgb(0x06, 0x20, 0x0f);
-    pub const WARN: u32 = rgb(0xf0, 0xb4, 0x29);
-    pub const ERR: u32 = rgb(0xff, 0x6b, 0x6e);
-    pub const BLUE: u32 = rgb(0x4d, 0xa3, 0xff);
+    pub const BG: u32 = rgb(0xf5, 0xf0, 0xe8);
+    pub const PANEL: u32 = rgb(0xfa, 0xf9, 0xf5);
+    pub const CARD: u32 = rgb(0xef, 0xe9, 0xde);
+    pub const CARD_HI: u32 = rgb(0xe8, 0xe0, 0xd2);
+    pub const FIELD: u32 = rgb(0xfa, 0xf9, 0xf5);
+    pub const FIELD_HI: u32 = rgb(0xe8, 0xe0, 0xd2);
+    pub const LINE: u32 = rgb(0xd8, 0xd0, 0xc4);
+    pub const TRACK: u32 = rgb(0x88, 0x80, 0x75);
+    pub const DIVIDER: u32 = rgb(0xe0, 0xd8, 0xcc);
+    pub const TEXT: u32 = rgb(0x14, 0x14, 0x13);
+    pub const MUTED: u32 = rgb(0x62, 0x60, 0x5a);
+    pub const DIM: u32 = rgb(0x68, 0x66, 0x60);
+    pub const ACCENT: u32 = rgb(0xcc, 0x78, 0x5c);
+    pub const ACCENT_DK: u32 = rgb(0xb8, 0x69, 0x4e);
+    pub const ACCENT_HI: u32 = rgb(0xd4, 0x86, 0x6c);
+    pub const ON_ACCENT: u32 = rgb(0x14, 0x14, 0x13);
+    pub const ACCENT_TEXT: u32 = rgb(0x91, 0x4a, 0x34);
+    pub const WARN: u32 = rgb(0x83, 0x5c, 0x0b);
+    pub const ERR: u32 = rgb(0xab, 0x31, 0x31);
+    pub const BLUE: u32 = rgb(0x29, 0x71, 0x65);
     pub const WHITE: u32 = rgb(0xff, 0xff, 0xff);
     pub const BLACK: u32 = rgb(0, 0, 0);
 }
@@ -131,7 +118,7 @@ impl Fonts {
             small: ui_font(Face::Small, px(12.0), false),
             caps: ui_font(Face::Small, px(12.0), true),
             h2: ui_font(Face::Display, px(20.0), true),
-            title: ui_font(Face::Display, px(28.0), true),
+            title: first_font(if cfg!(feature = "zh-cn") { &["Noto Serif CJK SC", "SimSun"] } else { &["Georgia", "Times New Roman"] }, px(28.0), FW_NORMAL),
             big: ui_font(Face::Display, px(40.0), true),
             logo: ui_font(Face::Display, px(18.0), true),
             icon: icon_font(px(16.0)),
@@ -197,6 +184,9 @@ unsafe fn first_font(faces: &[&str], px: i32, weight: u32) -> HFONT {
 /// Segoe UI Variable at the given optical size; the semibold cut is its own
 /// GDI family, so it is asked for by name (Windows 10: Segoe UI Semibold).
 unsafe fn ui_font(face: Face, px: i32, semibold: bool) -> HFONT {
+    if cfg!(feature = "zh-cn") {
+        return first_font(&["Microsoft YaHei UI", "Noto Sans CJK SC", "Microsoft YaHei", "SimSun"], px, if semibold { FW_SEMIBOLD } else { FW_NORMAL });
+    }
     let faces: &[&str] = match (face, semibold) {
         (Face::Small, false) => &["Segoe UI Variable Small", "Segoe UI"],
         (Face::Small, true) => &["Segoe UI Variable Small Semibol", "Segoe UI Semibold", "Segoe UI"],
@@ -220,7 +210,6 @@ pub enum Icon {
     Speed,
     Track,
     Battery,
-    Game,
     Flag,
     Gear,
     Search,
@@ -261,7 +250,6 @@ impl Icon {
             Icon::Speed => 0xEC4A,
             Icon::Track => 0xE9A6,
             Icon::Battery => 0xE83F,
-            Icon::Game => 0xE7FC,
             Icon::Flag => 0xE7C1,
             Icon::Gear => 0xE713,
             Icon::Search => 0xE721,
@@ -299,7 +287,18 @@ impl Icon {
 
 /// Draw an icon glyph centred on (cx, cy).
 pub unsafe fn icon(dc: HDC, font: HFONT, cx: i32, cy: i32, ic: Icon, color: u32) {
-    let s = String::from_utf16_lossy(&[ic.glyph()]);
+    let glyph = [ic.glyph()];
+    let mut indices = [0u16];
+    let old = SelectObject(dc, font);
+    let mut metrics: TEXTMETRICW = mem::zeroed();
+    GetTextMetricsW(dc, &mut metrics);
+    GetGlyphIndicesW(dc, glyph.as_ptr(), 1, indices.as_mut_ptr(), GGI_MARK_NONEXISTING_GLYPHS);
+    SelectObject(dc, old);
+    if indices[0] == 0xffff {
+        line_icon(dc, cx, cy, metrics.tmHeight.max(12), ic, if color == theme::ACCENT { theme::ACCENT_TEXT } else { color });
+        return;
+    }
+    let s = String::from_utf16_lossy(&glyph);
     text(dc, &rect(cx - 40, cy - 40, 80, 80), &s, font, color, DT_MID);
 }
 
@@ -375,9 +374,15 @@ pub unsafe fn polygon(dc: HDC, pts: &[POINT], fill: Option<u32>, border: Option<
 }
 
 pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
+    text_raw(dc, r, &crate::i18n::text(s), font, color, flags);
+}
+
+/// For user content and machine values: no catalog lookup.
+pub unsafe fn text_raw(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
     let w = wide(s);
     let of = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
+    let color = if [theme::ACCENT, theme::ACCENT_HI, theme::ACCENT_DK].contains(&color) { theme::ACCENT_TEXT } else { color };
     SetTextColor(dc, color);
     let mut rr = *r;
     DrawTextW(dc, w.as_ptr(), -1, &mut rr, flags);
@@ -385,6 +390,11 @@ pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u
 }
 
 pub unsafe fn text_width(dc: HDC, font: HFONT, s: &str) -> i32 {
+    let localized = crate::i18n::text(s);
+    text_width_raw(dc, font, &localized)
+}
+
+pub unsafe fn text_width_raw(dc: HDC, font: HFONT, s: &str) -> i32 {
     let w: Vec<u16> = s.encode_utf16().collect();
     let of = SelectObject(dc, font);
     let mut sz = SIZE { cx: 0, cy: 0 };
@@ -512,19 +522,7 @@ pub unsafe fn glass(dc: HDC, r: &RECT, radius: i32, top: u32, bottom: u32, borde
 
 /// A flat card: fill, top highlight and stroke, no shadow.
 pub unsafe fn card(dc: HDC, r: &RECT, radius: i32) {
-    glass(dc, r, radius, theme::CARD_TOP, theme::CARD, theme::LINE, 0);
-}
-
-/// A dashed outline (the "add" tile).
-pub unsafe fn dashed_round(dc: HDC, r: &RECT, radius: i32, color: u32) {
-    let pen = CreatePen(PS_DASH, 1, color);
-    let op = SelectObject(dc, pen);
-    let ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    SetBkMode(dc, TRANSPARENT as i32);
-    RoundRect(dc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
-    SelectObject(dc, ob);
-    SelectObject(dc, op);
-    DeleteObject(pen);
+    round(dc, r, radius, Some(theme::CARD), Some((theme::LINE, 1)));
 }
 
 /// Soft radial glow of `color` around (cx, cy).
@@ -537,28 +535,159 @@ pub unsafe fn glow(dc: HDC, cx: i32, cy: i32, radius: i32, color: u32, alpha: u8
     }
 }
 
-/// Draw a bitmap so that it covers `r` (centre crop, smooth scaling).
-pub unsafe fn draw_cover(dc: HDC, r: &RECT, hbm: HBITMAP, bw: i32, bh: i32) {
-    let rw = r.right - r.left;
-    let rh = r.bottom - r.top;
-    if rw <= 0 || rh <= 0 || bw <= 0 || bh <= 0 {
-        return;
+/// Built-in line icons keep the window legible on systems without Segoe icons.
+unsafe fn line_icon(dc: HDC, cx: i32, cy: i32, size: i32, ic: Icon, color: u32) {
+    let p = |x: i32, y: i32| POINT { x: cx + (x - 8) * size / 16, y: cy + (y - 8) * size / 16 };
+    let path = |points: &[(i32, i32)]| {
+        let points: Vec<POINT> = points.iter().map(|&(x, y)| p(x, y)).collect();
+        polyline(dc, &points, color, (size / 12).max(1));
+    };
+    let ring = |x: i32, y: i32, radius: i32| {
+        let c = p(x, y);
+        circle(dc, c.x, c.y, (radius * size / 16).max(1), None, Some((color, (size / 12).max(1))));
+    };
+    match ic {
+        Icon::Mouse => {
+            let a = p(3, 1);
+            let b = p(13, 15);
+            round(dc, &rect(a.x, a.y, b.x - a.x, b.y - a.y), size / 4, None, Some((color, 1)));
+            path(&[(3, 6), (13, 6)]);
+            path(&[(8, 1), (8, 6)]);
+        }
+        Icon::Speed => {
+            ring(8, 8, 6);
+            path(&[(8, 8), (12, 4)]);
+        }
+        Icon::Track => {
+            ring(8, 8, 4);
+            path(&[(8, 0), (8, 5)]);
+            path(&[(8, 11), (8, 16)]);
+            path(&[(0, 8), (5, 8)]);
+            path(&[(11, 8), (16, 8)]);
+        }
+        Icon::Battery => {
+            path(&[(1, 4), (13, 4), (13, 12), (1, 12), (1, 4)]);
+            path(&[(15, 6), (15, 10)]);
+            path(&[(4, 6), (4, 10)]);
+            path(&[(7, 6), (7, 10)]);
+        }
+        Icon::Flag => {
+            path(&[(3, 15), (3, 1), (13, 1), (11, 5), (13, 9), (3, 9)]);
+        }
+        Icon::Gear => {
+            ring(8, 8, 4);
+            ring(8, 8, 1);
+            for (a, b) in [
+                ((8, 0), (8, 3)),
+                ((8, 13), (8, 16)),
+                ((0, 8), (3, 8)),
+                ((13, 8), (16, 8)),
+                ((2, 2), (4, 4)),
+                ((12, 12), (14, 14)),
+                ((2, 14), (4, 12)),
+                ((12, 4), (14, 2)),
+            ] {
+                path(&[a, b]);
+            }
+        }
+        Icon::Search => {
+            ring(6, 6, 5);
+            path(&[(10, 10), (15, 15)]);
+        }
+        Icon::Folder => path(&[(1, 14), (1, 3), (6, 3), (8, 5), (15, 5), (15, 14), (1, 14)]),
+        Icon::Refresh | Icon::Sync => {
+            path(&[(13, 5), (10, 2), (5, 2), (2, 5), (2, 10), (5, 13), (11, 13), (14, 10)]);
+            path(&[(13, 1), (13, 5), (9, 5)]);
+        }
+        Icon::Trash => {
+            path(&[(2, 3), (14, 3)]);
+            path(&[(5, 3), (5, 1), (11, 1), (11, 3)]);
+            path(&[(4, 5), (5, 15), (11, 15), (12, 5)]);
+        }
+        Icon::Add => {
+            path(&[(2, 8), (14, 8)]);
+            path(&[(8, 2), (8, 14)]);
+        }
+        Icon::Close => {
+            path(&[(3, 3), (13, 13)]);
+            path(&[(13, 3), (3, 13)]);
+        }
+        Icon::Edit => path(&[(2, 14), (3, 10), (11, 2), (14, 5), (6, 13), (2, 14)]),
+        Icon::Check => path(&[(2, 8), (6, 12), (14, 3)]),
+        Icon::Info | Icon::Help => {
+            ring(8, 8, 7);
+            path(&[(8, 7), (8, 12)]);
+            ring(8, 4, 1);
+        }
+        Icon::Wifi => {
+            path(&[(1, 5), (4, 3), (8, 2), (12, 3), (15, 5)]);
+            path(&[(4, 8), (8, 6), (12, 8)]);
+            path(&[(6, 11), (8, 10), (10, 11)]);
+            ring(8, 14, 1);
+        }
+        Icon::Keyboard => {
+            path(&[(1, 3), (15, 3), (15, 13), (1, 13), (1, 3)]);
+            for y in [6, 9] {
+                for x in [4, 7, 10, 13] {
+                    path(&[(x - 1, y), (x, y)]);
+                }
+            }
+            path(&[(5, 11), (11, 11)]);
+        }
+        Icon::Record => {
+            let c = p(8, 8);
+            circle(dc, c.x, c.y, size / 3, Some(color), None);
+        }
+        Icon::Stop => path(&[(3, 3), (13, 3), (13, 13), (3, 13), (3, 3)]),
+        Icon::Bolt => path(&[(9, 1), (3, 9), (8, 9), (7, 15), (14, 6), (9, 6), (9, 1)]),
+        Icon::Warning => {
+            path(&[(8, 1), (15, 14), (1, 14), (8, 1)]);
+            path(&[(8, 6), (8, 9)]);
+            ring(8, 12, 1);
+        }
+        Icon::Layers => {
+            path(&[(1, 6), (8, 2), (15, 6), (8, 10), (1, 6)]);
+            path(&[(1, 10), (8, 14), (15, 10)]);
+        }
+        Icon::Program => {
+            path(&[(1, 2), (15, 2), (15, 14), (1, 14), (1, 2)]);
+            path(&[(1, 5), (15, 5)]);
+        }
+        Icon::Power => {
+            ring(8, 9, 6);
+            path(&[(8, 0), (8, 8)]);
+        }
+        Icon::Document => {
+            path(&[(3, 1), (10, 1), (14, 5), (14, 15), (3, 15), (3, 1)]);
+            path(&[(10, 1), (10, 5), (14, 5)]);
+            path(&[(5, 8), (11, 8)]);
+            path(&[(5, 11), (11, 11)]);
+        }
+        Icon::Sliders => {
+            for (y, x) in [(3, 5), (8, 11), (13, 7)] {
+                path(&[(1, y), (15, y)]);
+                ring(x, y, 2);
+            }
+        }
+        Icon::Checklist => {
+            for y in [3, 8, 13] {
+                path(&[(1, y), (3, y + 1), (5, y - 2)]);
+                path(&[(8, y), (15, y)]);
+            }
+        }
+        Icon::Link => {
+            ring(5, 10, 4);
+            ring(11, 5, 4);
+            path(&[(5, 10), (11, 5)]);
+        }
+        Icon::Play => path(&[(4, 2), (14, 8), (4, 14), (4, 2)]),
+        Icon::Cable => {
+            path(&[(4, 1), (4, 5), (12, 5), (12, 1)]);
+            path(&[(3, 5), (3, 10), (8, 13), (13, 10), (13, 5)]);
+            path(&[(8, 13), (8, 16)]);
+        }
+        Icon::ChevronRight => path(&[(5, 2), (11, 8), (5, 14)]),
+        Icon::ChevronDown => path(&[(2, 5), (8, 11), (14, 5)]),
+        Icon::Filter => path(&[(1, 2), (15, 2), (10, 8), (10, 14), (6, 14), (6, 8), (1, 2)]),
     }
-    let scale = f32::max(rw as f32 / bw as f32, rh as f32 / bh as f32);
-    let sw = ((rw as f32 / scale).round() as i32).clamp(1, bw);
-    let sh = ((rh as f32 / scale).round() as i32).clamp(1, bh);
-    let sx = (bw - sw) / 2;
-    let sy = (bh - sh) / 2;
-    let mdc = CreateCompatibleDC(dc);
-    let old = SelectObject(mdc, hbm);
-    SetStretchBltMode(dc, HALFTONE);
-    SetBrushOrgEx(dc, 0, 0, ptr::null_mut());
-    StretchBlt(dc, r.left, r.top, rw, rh, mdc, sx, sy, sw, sh, SRCCOPY);
-    SelectObject(mdc, old);
-    DeleteDC(mdc);
-}
-
-/// Draw a shell icon at the given size.
-pub unsafe fn draw_hicon(dc: HDC, x: i32, y: i32, size: i32, hicon: HICON) {
-    DrawIconEx(dc, x, y, hicon, size, size, 0, 0, DI_NORMAL);
 }

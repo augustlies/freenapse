@@ -7,30 +7,26 @@ use windows_sys::Win32::Graphics::Gdi::HDC;
 
 use super::draw::theme::*;
 use super::draw::*;
-use super::{FontKind, Id, Kind, Layer, Page, TileArt, TileItem, Ui, Widget};
+use super::{FontKind, Id, Kind, Layer, Page, Ui, Widget};
 use crate::accel::Mode;
 use crate::config::{MacroConfig, parse_button};
 use crate::device::{CLICK_CODES, DeviceSpec, PhysicalButton, TURBO_MAX, TURBO_MIN};
 use crate::macros::{self, Playback};
 
 /// Card padding, the label column of a settings row, and the row heights (DESIGN.md 3.3, 4.6).
-const PAD: i32 = 16;
-const LABEL_W: i32 = 400;
+const PAD: i32 = 20;
+const LABEL_W_MAX: i32 = 360;
 const ROW_H: i32 = 48;
 const ROW_H_SUB: i32 = 64;
 /// Control heights.
-const BUTTON_H: i32 = 32;
-const CHIP_H: i32 = 28;
-/// Game tile size (2:3 cover) and the gap of the grid.
-const TILE_W: i32 = 150;
-const TILE_H: i32 = 212;
-const TILE_GAP: i32 = 16;
-
+const BUTTON_H: i32 = 40;
+const CHIP_H: i32 = 32;
 /// Builds widgets top to bottom in logical pixels, grouping them in cards.
 pub struct Form {
     scale: f32,
     dc: HDC,
     body: windows_sys::Win32::Graphics::Gdi::HFONT,
+    bold: windows_sys::Win32::Graphics::Gdi::HFONT,
     x: i32,
     w: i32,
     y: i32,
@@ -46,6 +42,7 @@ impl Form {
             scale,
             dc,
             body: fonts.body,
+            bold: fonts.bold,
             x: (x as f32 / scale) as i32,
             w: (w as f32 / scale) as i32,
             y: 24,
@@ -79,12 +76,16 @@ impl Form {
         self.widgets.len() - 1
     }
 
+    fn label_w(&self) -> i32 {
+        ((self.w - 2 * PAD) * 42 / 100).clamp(220, LABEL_W_MAX)
+    }
+
     fn cx(&self) -> i32 {
-        self.x + PAD + LABEL_W
+        self.x + PAD + self.label_w()
     }
 
     fn cw(&self) -> i32 {
-        self.w - 2 * PAD - LABEL_W
+        self.w - 2 * PAD - self.label_w()
     }
 
     /// Start a new card with a section title; closes the previous one.
@@ -108,24 +109,6 @@ impl Form {
             Kind::Text { text: title.to_string(), font: FontKind::Bold, color: TEXT, flags: DT_ROW },
         );
         self.y += 28;
-    }
-
-    /// A grid of game tiles, as many per row as fit.
-    pub fn tiles(&mut self, items: Vec<TileItem>) {
-        if items.is_empty() {
-            return;
-        }
-        let cols = ((self.w - 2 * PAD + TILE_GAP) / (TILE_W + TILE_GAP)).max(1) as usize;
-        let n = items.len();
-        self.y += 4;
-        for (k, it) in items.into_iter().enumerate() {
-            let col = (k % cols) as i32;
-            let x = self.x + PAD + col * (TILE_W + TILE_GAP);
-            self.push(it.id, x, self.y, TILE_W, TILE_H, Kind::Tile { title: it.title, sub: it.sub, badge: it.badge, art: it.art, selected: it.selected });
-            if k % cols == cols - 1 || k + 1 == n {
-                self.y += TILE_H + TILE_GAP;
-            }
-        }
     }
 
     fn close_card(&mut self) {
@@ -152,7 +135,7 @@ impl Form {
             ROW_H
         } else {
             // The description wraps inside the label column; the row grows with it.
-            let lines = (self.measure(self.body, sub) * 12 / 14 / (LABEL_W - 16) + 1).clamp(1, 3);
+            let lines = (self.measure(self.body, sub) * 12 / 14 / (self.label_w() - 16) + 1).clamp(1, 3);
             ROW_H_SUB + 16 * (lines - 1)
         };
         if sub.is_empty() {
@@ -160,7 +143,7 @@ impl Form {
                 Id::None,
                 self.x + PAD,
                 self.y,
-                LABEL_W - 10,
+                self.label_w() - 10,
                 h,
                 Kind::Text { text: title.to_string(), font: FontKind::Bold, color: TEXT, flags: DT_ROW },
             );
@@ -169,7 +152,7 @@ impl Form {
                 Id::None,
                 self.x + PAD,
                 self.y + 12,
-                LABEL_W - 16,
+                self.label_w() - 16,
                 20,
                 Kind::Text { text: title.to_string(), font: FontKind::Bold, color: TEXT, flags: DT_ROW },
             );
@@ -177,7 +160,7 @@ impl Form {
                 Id::None,
                 self.x + PAD,
                 self.y + 32,
-                LABEL_W - 16,
+                self.label_w() - 16,
                 h - 40,
                 Kind::Text { text: sub.to_string(), font: FontKind::Small, color: MUTED, flags: DT_LEFT_ | DT_WORDBREAK_ | DT_NOPREFIX_ | DT_END_ELLIPSIS_ },
             );
@@ -203,19 +186,38 @@ impl Form {
     }
 
     pub fn info(&mut self, title: &str, value: &str) {
-        self.push(Id::None, self.x + PAD, self.y, LABEL_W - 10, 36, Kind::Text { text: title.to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW });
-        self.push(Id::None, self.cx(), self.y, self.cw(), 36, Kind::Text { text: value.to_string(), font: FontKind::Body, color: TEXT, flags: DT_ROW });
+        self.push(
+            Id::None,
+            self.x + PAD,
+            self.y,
+            self.label_w() - 10,
+            36,
+            Kind::Text { text: title.to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW },
+        );
+        let kind = if matches!(title, "Config file" | "Serial" | "Mouse firmware" | "Dongle firmware" | "Version") {
+            Kind::RawText { text: value.to_string() }
+        } else {
+            Kind::Text { text: value.to_string(), font: FontKind::Body, color: TEXT, flags: DT_ROW }
+        };
+        self.push(Id::None, self.cx(), self.y, self.cw(), 36, kind);
         self.divider(self.y + 35);
         self.y += 36;
     }
 
     /// An info row whose value starts with a clickable address; `rest` follows it as plain text.
     pub fn link(&mut self, title: &str, shown: &str, url: &'static str, rest: &str) {
-        self.push(Id::None, self.x + PAD, self.y, LABEL_W - 10, 36, Kind::Text { text: title.to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW });
+        self.push(
+            Id::None,
+            self.x + PAD,
+            self.y,
+            self.label_w() - 10,
+            36,
+            Kind::Text { text: title.to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW },
+        );
         let w = (self.measure(self.body, shown) + 2).min(self.cw());
         self.push(Id::Link(url), self.cx(), self.y, w, 36, Kind::Link { text: shown.to_string() });
         if !rest.is_empty() {
-            let text = format!("  \u{b7}  {rest}");
+            let text = format!("  \u{b7}  {}", crate::i18n::text(rest));
             self.push(Id::None, self.cx() + w, self.y, self.cw() - w, 36, Kind::Text { text, font: FontKind::Body, color: TEXT, flags: DT_ROW });
         }
         self.divider(self.y + 35);
@@ -233,7 +235,8 @@ impl Form {
         let mut xs = Vec::new();
         let mut x = 0;
         for o in options {
-            let w = self.measure(self.body, o) + 24;
+            let pixels = unsafe { text_width_raw(self.dc, self.body, o).max(text_width_raw(self.dc, self.bold, o)) };
+            let w = ((pixels as f32 / self.scale).ceil() as i32 + 24).min(self.w - 2 * PAD);
             xs.push((self.s(x), self.s(x + w)));
             x += w + 8;
         }
@@ -243,14 +246,27 @@ impl Form {
     /// Chips right-aligned in a settings row.
     pub fn chips(&mut self, title: &str, sub: &str, options: &[String], selected: Option<usize>, id: Id) {
         let h = self.label(title, sub);
-        let (xs, total) = self.chip_spans(options);
-        let w = total.min(self.cw());
-        self.push(id, self.right() - w, self.y + (h - CHIP_H) / 2, w, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs });
+        let options: Vec<String> = options.iter().map(|s| crate::i18n::text(s).into_owned()).collect();
+        let (xs, total) = self.chip_spans(&options);
+        if total > self.cw() {
+            self.y += h;
+            self.chips_rows(&options, selected, id);
+            return;
+        }
+        self.push(id, self.right() - total, self.y + (h - CHIP_H) / 2, total, CHIP_H, Kind::Chips { options, first: 0, selected, xs });
         self.y += h;
     }
 
     /// Chips spanning the whole card width, with the title on its own line (for long option lists).
     pub fn chips_wide(&mut self, title: &str, options: &[String], selected: Option<usize>, id: Id) {
+        self.chips_wide_impl(title, options, selected, id, true);
+    }
+
+    pub fn chips_wide_raw(&mut self, title: &str, options: &[String], selected: Option<usize>, id: Id) {
+        self.chips_wide_impl(title, options, selected, id, false);
+    }
+
+    fn chips_wide_impl(&mut self, title: &str, options: &[String], selected: Option<usize>, id: Id, localize: bool) {
         if !title.is_empty() {
             self.push(
                 Id::None,
@@ -262,9 +278,24 @@ impl Form {
             );
             self.y += 28;
         }
-        let (xs, _) = self.chip_spans(options);
-        self.push(id, self.x + PAD, self.y, self.w - 2 * PAD, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs });
-        self.y += CHIP_H + 12;
+        let options: Vec<String> = options.iter().map(|s| if localize { crate::i18n::text(s).into_owned() } else { s.clone() }).collect();
+        self.chips_rows(&options, selected, id);
+    }
+
+    fn chips_rows(&mut self, options: &[String], selected: Option<usize>, id: Id) {
+        let available = self.w - 2 * PAD;
+        let mut first = 0;
+        while first < options.len() {
+            let (spans, _) = self.chip_spans(&options[first..]);
+            let count = spans.iter().take_while(|(_, right)| *right <= self.s(available)).count().max(1);
+            let options = options[first..first + count].to_vec();
+            let xs = spans[..count].to_vec();
+            let row_selected = selected.filter(|i| *i >= first && *i < first + count).map(|i| i - first);
+            self.push(id, self.x + PAD, self.y, available, CHIP_H, Kind::Chips { options, first, selected: row_selected, xs });
+            self.y += CHIP_H + 8;
+            first += count;
+        }
+        self.y += 4;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -333,9 +364,9 @@ impl Form {
         let title = if y.is_some() { format!("{title}  ·  X") } else { title };
         let title = if active && selectable { format!("{title}  ·  Active") } else { title };
         if selectable {
-            self.push(Id::StageActive(i), self.x + PAD, self.y, LABEL_W - 10, h, Kind::Radio { on: active, text: title });
+            self.push(Id::StageActive(i), self.x + PAD, self.y, self.label_w() - 10, h, Kind::Radio { on: active, text: title });
         } else {
-            self.push(Id::None, self.x + PAD, self.y, LABEL_W - 10, h, Kind::Text { text: title, font: FontKind::Bold, color: TEXT, flags: DT_ROW });
+            self.push(Id::None, self.x + PAD, self.y, self.label_w() - 10, h, Kind::Text { text: title, font: FontKind::Bold, color: TEXT, flags: DT_ROW });
         }
         self.dpi_controls(Id::StageValue(i), dpi, h, dpi_max);
         self.y += h;
@@ -344,7 +375,7 @@ impl Form {
                 Id::None,
                 self.x + PAD + 28,
                 self.y,
-                LABEL_W - 38,
+                self.label_w() - 38,
                 h,
                 Kind::Text { text: "Y".to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW },
             );
@@ -392,19 +423,17 @@ impl Form {
         self.y += h;
     }
 
-    /// A search box with its icon, full width of the card.
-    pub fn search(&mut self, text: &str, id: Id) {
-        self.push(Id::None, self.x + PAD + 4, self.y + (BUTTON_H - 16) / 2, 16, 16, Kind::Icon { icon: Icon::Search, color: MUTED });
-        self.push(id, self.x + PAD + 28, self.y, (self.w - 2 * PAD - 28).min(320), BUTTON_H, Kind::Edit { text: text.to_string(), numeric: false });
-        self.y += BUTTON_H + 12;
-    }
-
     pub fn buttons(&mut self, items: &[(&str, Id, bool)]) {
-        let mut x = self.x + PAD;
+        let start = self.x + PAD;
+        let mut x = start;
         self.y += 4;
         for (t, id, primary) in items {
             let icon = button_icon(*id, t);
-            let w = self.measure(self.body, t) + 24 + if icon.is_some() { 24 } else { 0 };
+            let w = (self.measure(self.bold, t) + 24 + if icon.is_some() { 24 } else { 0 }).min(self.w - 2 * PAD);
+            if x > start && x + w > self.right() {
+                x = start;
+                self.y += BUTTON_H + 8;
+            }
             self.push(*id, x, self.y, w, BUTTON_H, Kind::Button { text: t.to_string(), primary: *primary, enabled: *id != Id::None, icon });
             x += w + 8;
         }
@@ -428,7 +457,7 @@ impl Form {
         self.push(Id::None, self.x + PAD, self.y + 4, 16, 16 + 12, Kind::Icon { icon: st.icon(), color: st.color() });
         self.push(Id::None, self.x + PAD + 24, self.y + (h - 22) / 2, badge_w, 22, Kind::Badge { text: st.label().to_string(), color: st.color() });
         let title_x = self.x + PAD + 24 + badge_w + 12;
-        let title_w = LABEL_W - badge_w - 36;
+        let title_w = self.label_w() - badge_w - 36;
         self.push(Id::None, title_x, self.y, title_w, h, Kind::Text { text: title.to_string(), font: FontKind::Bold, color: TEXT, flags: DT_ROW });
         let note_x = title_x + title_w + 12;
         self.push(
@@ -464,19 +493,16 @@ impl Form {
 /// Icon in front of a button's label, by what the button does.
 fn button_icon(id: Id, label: &str) -> Option<Icon> {
     Some(match id {
-        Id::GameScan | Id::Refresh => Icon::Refresh,
-        Id::GameBrowse | Id::OpenConfig => Icon::Folder,
-        Id::GameRemove | Id::MacroDelete => Icon::Trash,
-        Id::GameButtons => Icon::Mouse,
         Id::MacroNew | Id::MacroRecord => Icon::Record,
         Id::MacroStop => Icon::Stop,
         Id::Reimport => Icon::Sync,
+        Id::Refresh => Icon::Refresh,
         Id::Reapply => Icon::Check,
         Id::PairStart => Icon::Link,
         Id::PairCancel | Id::Unpair => Icon::Stop,
         Id::CurveAdd => Icon::Add,
         Id::CurveRemove => Icon::Trash,
-        Id::None if label.starts_with("Scanning") => Icon::Refresh,
+        Id::None if label.starts_with("Scanning") || label == "Reading mouse..." => Icon::Refresh,
         _ => return None,
     })
 }
@@ -544,11 +570,34 @@ pub fn build(ui: &Ui, f: &mut Form) {
         f.section_icon("Config file problem", Some(Icon::Warning));
         f.note(&format!("{e}. Showing defaults; fix the file or press \"Re-import from mouse\" in Settings."));
     }
+    if !matches!(ui.page, Page::Devices | Page::Roadmap) && (ui.battery.is_none() || ui.read_error.is_some()) {
+        f.section("Mouse connection");
+        let (state, detail) = if ui.reading {
+            ("Reading mouse...", "Checking the connection. You can still edit the settings below.")
+        } else if let Some(error) = &ui.read_error {
+            ("Read failed: retry", error.as_str())
+        } else if ui.asleep {
+            ("Asleep, move it to wake", "Move the mouse, check the dongle, then retry.")
+        } else {
+            ("Not connected", "Connect a supported Razer mouse or its USB dongle, then retry.")
+        };
+        f.info("State", state);
+        // Keep this area the same height while a retry is running.
+        f.push(
+            Id::None,
+            f.x + PAD,
+            f.y + 4,
+            f.w - 2 * PAD,
+            40,
+            Kind::Text { text: detail.to_string(), font: FontKind::Small, color: MUTED, flags: DT_LEFT_ | DT_WORDBREAK_ | DT_NOPREFIX_ | DT_END_ELLIPSIS_ },
+        );
+        f.y += 48;
+        f.buttons(&[(if ui.reading { "Reading mouse..." } else { "Retry" }, if ui.reading { Id::None } else { Id::Refresh }, true)]);
+    }
     match ui.page {
         Page::Performance => performance(ui, f),
         Page::Calibration => calibration(ui, f),
         Page::Power => power(ui, f),
-        Page::Games => games(ui, f),
         Page::Customize => customize(ui, f),
         Page::Devices => devices(ui, f),
         Page::Roadmap => roadmap(f),
@@ -618,8 +667,6 @@ fn performance(ui: &Ui, f: &mut Form) {
     };
     f.ticks("Polling rate (Hz)", sub, &hz_labels(rates), sel, Id::Polling);
 
-    f.note("Games can switch to their own polling rate, DPI stage and buttons while they run: see the Games page.");
-
     if !ui.spec.lighting.is_empty() {
         lighting(ui, f);
     }
@@ -684,145 +731,6 @@ fn lighting(ui: &Ui, f: &mut Form) {
 }
 
 /// "1600 DPI  ·  2000 Hz" for a profile's tile.
-fn tile_summary(cfg: &crate::config::Config, g: &crate::config::GameConfig) -> String {
-    let stage = match g.dpi_stage.and_then(|s| cfg.dpi.stages.get(s as usize - 1)) {
-        Some(d) => format!("{d} DPI"),
-        None => "DPI kept".to_string(),
-    };
-    let polling = match g.polling {
-        Some(p) => format!("{p} Hz"),
-        None => format!("{} Hz", cfg.polling.game_rate),
-    };
-    format!("{stage}  ·  {polling}")
-}
-
-/// Launcher name shown on a tile while hovering it.
-fn badge_of(source: Option<&str>) -> &'static str {
-    match source {
-        Some("Steam") => "Steam",
-        Some("Epic Games") => "Epic Games",
-        Some("GOG") => "GOG",
-        Some("Xbox") => "Xbox",
-        Some("EA app") => "EA app",
-        Some("Battle.net") => "Battle.net",
-        Some("Riot") => "Riot",
-        Some("Ubisoft Connect") => "Ubisoft Connect",
-        Some("Rockstar") => "Rockstar",
-        Some(_) => "Launcher",
-        None => "Program",
-    }
-}
-
-fn games(ui: &Ui, f: &mut Form) {
-    let cfg = &ui.cfg;
-    let rates: &[u16] = ui.spec.polling_rates;
-
-    f.section_icon("Game profiles", Some(Icon::Game));
-    if cfg.games.is_empty() {
-        f.note("No game profiles yet. Click an installed game below, or add a program, to give it its own DPI stage, polling rate and buttons. The tray app switches the mouse to them while the game is in the foreground.");
-    } else {
-        f.note("Click a profile to change it. The tray app applies it about two seconds after the game takes the foreground and restores your normal settings when you leave it.");
-    }
-    let mut tiles: Vec<TileItem> = cfg
-        .games
-        .iter()
-        .enumerate()
-        .map(|(i, g)| TileItem {
-            id: Id::GameRow(i),
-            title: g.label(),
-            sub: tile_summary(cfg, g),
-            badge: badge_of(ui.game_source(g)),
-            art: ui.profile_art(g),
-            selected: ui.game_open && ui.sel_game == i,
-        })
-        .collect();
-    // The last tile adds any program (games outside a launcher).
-    tiles.push(TileItem { id: Id::GameBrowse, title: "Add a program".to_string(), sub: "Any .exe".to_string(), badge: "", art: TileArt::Add, selected: false });
-    f.tiles(tiles);
-
-    if let Some(g) = cfg.games.get(ui.sel_game).filter(|_| ui.game_open) {
-        f.section_icon(&format!("Profile: {}", g.label()), Some(Icon::Sliders));
-        game_settings(ui, f, g, rates);
-    }
-
-    f.section_icon("Installed games", Some(Icon::Folder));
-    let free = ui.games_without_profile();
-    let sources = ui.library_sources();
-    if ui.scanning && ui.library.is_empty() {
-        f.note("Looking for installed games...");
-    } else if ui.library.is_empty() {
-        f.note("No games found in Steam, Epic Games, GOG, EA app, Battle.net, Riot, Ubisoft Connect, Rockstar or the Xbox app.");
-    } else {
-        f.note(&format!("{} games found. Click one to create its profile.", ui.library.len()));
-    }
-    // Filter chips per launcher (DESIGN.md 4.13), with counts, then the search box.
-    if !sources.is_empty() {
-        let mut chips = vec![format!("All {}", ui.library.len())];
-        chips.extend(sources.iter().map(|s| format!("{s} {}", ui.library.iter().filter(|l| l.source == *s).count())));
-        let sel = ui.lib_source.and_then(|s| sources.iter().position(|x| *x == s)).map(|i| i + 1).unwrap_or(0);
-        f.chips_wide("", &chips, Some(sel), Id::GameSource);
-    }
-    if free.len() > 8 {
-        f.search(&ui.game_filter, Id::GameFilter);
-    }
-    let filter = ui.game_filter.trim().to_lowercase();
-    let shown: Vec<TileItem> = free
-        .into_iter()
-        .filter(|j| filter.is_empty() || ui.library[*j].name.to_lowercase().contains(&filter))
-        .filter(|j| ui.lib_source.is_none_or(|s| ui.library[*j].source == s))
-        .map(|j| {
-            let l = &ui.library[j];
-            TileItem { id: Id::GameLib(j), title: l.name.clone(), sub: String::new(), badge: badge_of(Some(l.source)), art: TileArt::Lib(j), selected: false }
-        })
-        .collect();
-    let none = shown.is_empty();
-    f.tiles(shown);
-    if none && (!filter.is_empty() || ui.lib_source.is_some()) {
-        f.note("No game matches the search.");
-    }
-    f.buttons(&[(if ui.scanning { "Scanning..." } else { "Scan again" }, if ui.scanning { Id::None } else { Id::GameScan }, false)]);
-
-    f.section_icon("In-game polling rate", Some(Icon::Bolt));
-    let gsel = rates.iter().position(|r| *r == cfg.polling.game_rate).unwrap_or(0);
-    f.ticks("Rate while gaming (Hz)", "Used by game profiles set to \"In-game rate\"", &hz_labels(rates), gsel, Id::GameRate);
-    if !cfg.polling.games.is_empty() {
-        f.edit("More programs", "Executable names, comma separated: they get the in-game rate only", &cfg.polling.games.join(", "), false, Id::GamesEdit);
-    }
-    f.note("Like Synapse's in-game polling rate. Higher rates use more battery, so the rate only goes up while a game is in the foreground.");
-}
-
-/// The settings of the open game profile.
-fn game_settings(ui: &Ui, f: &mut Form, g: &crate::config::GameConfig, rates: &[u16]) {
-    let cfg = &ui.cfg;
-    let mut stages = vec!["Keep".to_string()];
-    stages.extend((1..=cfg.dpi.stages.len()).map(|i| format!("Stage {i} ({})", cfg.dpi.stages[i - 1])));
-    f.chips_wide("DPI stage while playing", &stages, Some(g.dpi_stage.map(|s| s as usize).filter(|s| *s <= cfg.dpi.stages.len()).unwrap_or(0)), Id::GameStage);
-    if cfg.dpi.stages.len() < 2 {
-        f.note("Only one DPI stage is set up. Enable DPI stages on the Performance page to give games their own sensitivity.");
-    }
-    let mut polls = vec![format!("In-game rate ({})", cfg.polling.game_rate)];
-    polls.extend(rates.iter().map(|r| format!("{r} Hz")));
-    let psel = g.polling.and_then(|p| rates.iter().position(|r| *r == p)).map(|i| i + 1).unwrap_or(0);
-    f.chips_wide("Polling rate while playing", &polls, Some(psel), Id::GamePolling);
-    f.edit("Name", "Shown here and in the tray tooltip. Press Enter to save", &g.label(), false, Id::GameName);
-    let exe_sub =
-        if g.dir.is_empty() { "Executable name, e.g. cs2.exe. Press Enter to save" } else { "Optional: every program in the game's folder already counts" };
-    f.edit("Program", exe_sub, &g.exe, false, Id::GameExe);
-    if !g.dir.is_empty() {
-        f.info("Folder", &g.dir);
-    }
-    let n = g.buttons.len();
-    f.info(
-        "Buttons",
-        &if n == 0 {
-            "same as the Normal layout".to_string()
-        } else {
-            format!("{n} assignment{} of its own, the rest as in the Normal layout", if n == 1 { "" } else { "s" })
-        },
-    );
-    f.buttons(&[("Edit button layout", Id::GameButtons, true), ("Remove profile", Id::GameRemove, false)]);
-}
-
 fn calibration(ui: &Ui, f: &mut Form) {
     use crate::sensor::{ASYM_LAND_MIN, ASYM_LIFT_MAX, ASYM_LIFT_MIN};
     let s = &ui.cfg.sensor;
@@ -1143,15 +1051,10 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
 fn customize(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
     f.section_icon("Button assignment", Some(Icon::Mouse));
-    let mut layers = vec!["Normal".to_string(), "Hypershift".to_string()];
-    layers.extend(cfg.games.iter().map(|g| {
-        let l = g.label();
-        if l.chars().count() > 20 { format!("{}...", l.chars().take(18).collect::<String>().trim_end()) } else { l }
-    }));
+    let layers = vec!["Normal".to_string(), "Hypershift".to_string()];
     let layer_sel = match ui.layer {
         Layer::Normal => 0,
         Layer::Hypershift => 1,
-        Layer::Game(i) => 2 + i.min(cfg.games.len().saturating_sub(1)),
     };
     f.chips_wide("Layer", &layers, Some(layer_sel), Id::Layer);
     f.gap(2);
@@ -1166,18 +1069,8 @@ fn customize(ui: &Ui, f: &mut Form) {
     for (i, b) in buttons.iter().enumerate() {
         let name = b.name;
         let key = if hs { format!("hypershift.{name}") } else { name.to_string() };
-        let mut spec = layer_buttons.get(&key).map(String::as_str);
-        let mut inherited = false;
-        if let Layer::Game(_) = ui.layer {
-            if spec.is_none() {
-                spec = cfg.buttons.get(&key).map(String::as_str);
-                inherited = spec.is_some();
-            }
-        }
-        let mut sub = pretty_spec(spec, name, buttons, &cfg.macros);
-        if inherited {
-            sub.push_str(" · from Normal");
-        }
+        let spec = layer_buttons.get(&key).map(String::as_str);
+        let sub = pretty_spec(spec, name, buttons, &cfg.macros);
         f.push(Id::SelectButton(i), f.x + PAD, f.y, list_w, row_h - 4, Kind::Row { title: pretty_button(name), sub, selected: ui.sel().name == name });
         f.y += row_h;
     }
@@ -1190,11 +1083,6 @@ fn customize(ui: &Ui, f: &mut Form) {
     if hs && !cfg.buttons.values().any(|v| v == "hypershift") {
         f.gap(6);
         f.note("No button is assigned to Hypershift yet, so this layer cannot be reached. Assign Hypershift to a button in the normal layer first.");
-    }
-    if let Layer::Game(i) = ui.layer {
-        f.gap(6);
-        let exe = cfg.games.get(i).map(|g| g.label()).unwrap_or_else(|| "?".into());
-        f.note(&format!("Layout used while {exe} is in the foreground: the tray app writes it to the mouse when the game starts and restores the Normal layout when it ends. Buttons set to Default keep their Normal assignment."));
     }
 
     let name = ui.sel().name;
@@ -1211,7 +1099,6 @@ fn customize(ui: &Ui, f: &mut Form) {
     let layer_title = match ui.layer {
         Layer::Normal => String::new(),
         Layer::Hypershift => " (Hypershift)".to_string(),
-        Layer::Game(i) => format!(" ({})", cfg.games.get(i).map(|g| g.label()).unwrap_or_default()),
     };
     f.section_icon(&format!("Assign {}{layer_title}", pretty_button(name)), Some(Icon::Edit));
     let cats = CATEGORIES.map(String::from);
@@ -1241,7 +1128,7 @@ fn customize(ui: &Ui, f: &mut Form) {
             let bound = spec.and_then(|s| parse_button(s).ok().flatten()).and_then(|f| f.macro_binding());
             let names: Vec<String> = cfg.macros.iter().map(|m| m.name.clone()).collect();
             let sel = bound.and_then(|(id, _)| cfg.macros.iter().position(|m| m.id == id));
-            f.chips_wide("Macro", &names, sel, Id::Option(0));
+            f.chips_wide_raw("Macro", &names, sel, Id::Option(0));
             let play = bound.map(|(_, p)| p).unwrap_or(Playback::Times(1));
             f.chips_wide("Playback", &PLAYBACKS.map(String::from), Some(playback_index(play)), Id::MacroPlay);
             if let Playback::Times(n) = play {
@@ -1288,7 +1175,7 @@ fn macros_section(ui: &Ui, f: &mut Form) {
         return;
     }
     if cfg.macros.is_empty() {
-        f.note("No macros yet. Record one: every key and mouse button you press, with the pauses between them, is saved and can be bound to a button above.");
+        f.note("Record a macro to assign it to a mouse button. Key presses, mouse buttons and pauses are included.");
     }
     for (i, m) in cfg.macros.iter().enumerate() {
         let events = m.events().unwrap_or_default();
@@ -1341,7 +1228,7 @@ fn turbo_controls(f: &mut Form, rate: Option<u8>) {
 fn app(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
     f.section_icon("Tray app", Some(Icon::Program));
-    f.toggle("Start at login", "Run the tray app (battery icon, in-game polling) when you sign in", ui.autostart, Id::Autostart);
+    f.toggle("Start at login", "Run the tray app when you sign in", ui.autostart, Id::Autostart);
     f.slider(
         "Battery refresh",
         "How often the tray icon reads the battery while you use the mouse",
@@ -1357,7 +1244,7 @@ fn app(ui: &Ui, f: &mut Form) {
         ("Open config file", Id::OpenConfig, false),
         ("Re-import from mouse", Id::Reimport, false),
         ("Re-apply everything", Id::Reapply, false),
-        ("Refresh", Id::Refresh, false),
+        (if ui.reading { "Reading mouse..." } else { "Refresh" }, if ui.reading { Id::None } else { Id::Refresh }, false),
     ]);
     f.note("Re-import rebuilds the config from what the mouse has stored. Re-apply writes every setting of the config to the mouse again.");
 
@@ -1428,7 +1315,11 @@ fn app(ui: &Ui, f: &mut Form) {
     f.info("Config file", &crate::config_path().to_string_lossy());
     f.info(
         "State",
-        if ui.pending {
+        if ui.reading {
+            "Reading mouse..."
+        } else if ui.read_error.is_some() {
+            "Read failed: retry"
+        } else if ui.pending {
             "changes pending (mouse asleep)"
         } else if ui.asleep {
             "mouse asleep"
@@ -1442,7 +1333,7 @@ fn app(ui: &Ui, f: &mut Form) {
     f.info("Diagnostics", "after a crash, crash.txt in the config file's folder; freenapse --log records every exchange with the mouse in hid.log there");
 
     f.section_icon("About", Some(Icon::Help));
-    f.note("freenapse replaces Razer Synapse 4 with two small native programs and no services. Every setting is kept in the mouse's onboard memory, so it stays the same on any computer. The Devices page lists every mouse freenapse knows and how far each one goes.");
+    f.note("freenapse runs without system services. Onboard settings stay in the mouse; software actions need the tray app running.");
     f.link("Supported mice", "freenapse.app/devices", "https://freenapse.app/devices/", "every mouse and how far freenapse goes with it");
     f.link("Website", "freenapse.app", "https://freenapse.app", "downloads, changelog and guides");
     f.link("Source code", "github.com/MatthewSaintBull/freenapse", "https://github.com/MatthewSaintBull/freenapse", "");
@@ -1484,7 +1375,8 @@ fn device_models(st: Status) -> Vec<(&'static str, Vec<&'static DeviceSpec>)> {
 
 /// "0x00C0 wired, 0x00C1 wireless  ·  35000 DPI  ·  125-8000 Hz  ·  7 buttons"
 fn device_note(rows: &[&DeviceSpec]) -> String {
-    let ids: Vec<String> = rows.iter().map(|d| format!("0x{:04X} {}", d.product_id, if d.wireless { "wireless" } else { "wired" })).collect();
+    let ids: Vec<String> =
+        rows.iter().map(|d| format!("0x{:04X} {}", d.product_id, crate::i18n::text(if d.wireless { "wireless" } else { "wired" }))).collect();
     let dpi = rows.iter().map(|d| d.dpi_max).max().unwrap_or(0);
     let hz = rows.iter().flat_map(|d| d.polling_rates.iter().copied()).max().unwrap_or(1000);
     let mut parts = vec![ids.join(", "), format!("{dpi} DPI"), format!("125-{hz} Hz")];
@@ -1497,7 +1389,7 @@ fn device_note(rows: &[&DeviceSpec]) -> String {
     if !rows.iter().any(|d| d.battery) {
         parts.push("no battery".into());
     }
-    parts.join("  \u{b7}  ")
+    parts.iter().map(|part| crate::i18n::text(part).into_owned()).collect::<Vec<_>>().join("  \u{b7}  ")
 }
 
 /// The device table: verified, being tested, and known but read-only.
@@ -1577,7 +1469,6 @@ fn roadmap(f: &mut Form) {
     f.status(Done, "Live DPI", "from 100 up to the mouse's maximum (20000 to 45000 by model), 1 DPI steps");
     f.status(Done, "Independent X/Y DPI", "CLI, config (y_stages) and the X/Y toggle above");
     f.status(Done, "Polling rate 125..8000 Hz", "8000 needs the HyperPolling dongle");
-    f.status(Done, "In-game polling rate", "while a game with a profile is in the foreground");
     f.status(Done, "Sensor rotation", "angle tune -30..30 degrees");
     f.status(Done, "Dynamic Sensitivity", "Classic / Natural / Jump presets and a custom curve editor, stored onboard");
     f.status(Never, "Sensitivity Matcher", "software-only Synapse helper; set the DPI you want");
@@ -1622,8 +1513,6 @@ fn roadmap(f: &mut Form) {
     f.status(Done, "Start at login", "registry Run key");
     f.status(Done, "Firmware and serial numbers", "mouse and dongle");
     f.status(Done, "Onboard profile selection", "config, CLI and the gear page; a mouse that reports one profile accepts only 1");
-    f.status(Done, "Per-game profiles", "DPI stage, polling rate and button layout per game, switched by the tray app");
-    f.status(Done, "Game library", "Steam, Epic, GOG, EA app, Battle.net, Riot, Ubisoft, Rockstar, Xbox; any other program by file dialog");
     f.status(Done, "Dongle pairing", "pair, cancel, unpair and auto-pairing from the gear page and the CLI");
     f.status(Todo, "Bluetooth", "no verified mouse uses it yet; kept for the ones that do");
     f.status(Partial, "Other Razer mice", "a device table decides what each model accepts: verified, being tested or read-only, see the Devices page");
@@ -1633,7 +1522,6 @@ fn roadmap(f: &mut Form) {
 
     f.section_icon("Next release: done", Some(Icon::Checklist));
     f.bullet(ACCENT, "Macros: record on the Customize tab (keys, mouse buttons, wheel, delays) and bind with the five playback options. On a mouse without macro memory the tray app plays them from an F13..F24 key, as Synapse does; verified: slot key read back from the mouse, key press played the macro.");
-    f.bullet(ACCENT, "Per-game profiles: DPI stage, polling rate and a button layout per program; verified: polling and buttons switched 2 s after Notepad took the foreground and came back after it closed.");
     f.bullet(ACCENT, "Dongle pairing: pair, cancel, unpair on the gear page and in the CLI; verified: paired list, pairing mode start and cancel (unpair not run on purpose; auto-pairing not supported by this dongle).");
 
     f.section("Previous release");
@@ -1812,8 +1700,8 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     let label = |i: usize, text_: &str, anchor: POINT, left_side: bool| {
         let col = if highlight == i { ACCENT } else { MUTED };
         let tw = text_width(dc, ui.fonts().small, text_);
-        let lx = if left_side { anchor.x - s(26) - tw } else { anchor.x + s(26) };
-        let end = POINT { x: if left_side { anchor.x - s(22) } else { anchor.x + s(22) }, y: anchor.y };
+        let lx = if left_side { anchor.x - s(26) - tw } else { dx(rt + 16) };
+        let end = POINT { x: if left_side { anchor.x - s(22) } else { dx(rt + 12) }, y: anchor.y };
         polyline(dc, &[anchor, end], col, s(1));
         circle(dc, anchor.x, anchor.y, s(3), Some(col), None);
         text(dc, &rect(lx, anchor.y - s(9), tw + s(4), s(18)), text_, ui.fonts().small, col, DT_ROW);

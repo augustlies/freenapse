@@ -51,7 +51,6 @@ USAGE:
   freenapse pair [pid]                   put the dongle in pairing mode (default: this mouse's wireless id)
   freenapse pair-cancel [pid]            leave pairing mode
   freenapse unpair --yes [pid]           forget the pairing (the mouse stops working until paired again)
-  freenapse games                        installed games found in Steam, Epic, GOG, EA, Battle.net, Riot, Ubisoft, Xbox
   freenapse autostart on|off             run the tray app at login
   freenapse ui                           open the settings window
   freenapse raw <class> <id> <size> [args..]   send a raw command (hex bytes)
@@ -60,7 +59,7 @@ USAGE:
   freenapse version                      print the version
 
 Run freenapse.exe without arguments for the tray icon (battery, DPI stage and polling switch,
-per-game profiles, macro playback).
+macro playback).
 
 Any command, and the tray, accept --log or --log=<file> to record every exchange with the mouse
 (default: hid.log next to the config file). A crash writes crash.txt there. Attach both to an issue.
@@ -139,18 +138,6 @@ fn run(cmd: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             println!("autostart {}", if on { "enabled" } else { "disabled" });
             return Ok(());
         }
-        "games" => {
-            // Installed games found in the launchers, and which ones have a profile.
-            let cfg = Config::load(&config_path()).unwrap_or_default();
-            let games = freenapse::library::scan();
-            for g in &games {
-                let profile = cfg.games.iter().find(|p| p.matches(&format!("{}\\{}", g.dir, if g.exe.is_empty() { "?" } else { &g.exe })));
-                let mark = profile.map(|p| format!("  [profile: {}]", p.label())).unwrap_or_default();
-                println!("{:<16} {}{mark}\n                 {}", g.source, g.name, g.dir);
-            }
-            println!("{} games", games.len());
-            return Ok(());
-        }
         "help" | "-h" | "--help" => {
             print!("{}", USAGE.replacen("freenapse -", &format!("freenapse {} -", freenapse::VERSION), 1));
             return Ok(());
@@ -175,7 +162,7 @@ fn run(cmd: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         "apply" => {
             let cfg = Config::load_or_create(&config_path())?;
-            let changes = apply::apply(&mouse, &cfg, cfg.polling.rate)?;
+            let changes = apply::apply(&mouse, &cfg)?;
             if changes.is_empty() {
                 println!("mouse already matches the config");
             } else {
