@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5 (2026-11-27)
+
+- Personal build on top of 0.5.4 (个人版，基于 0.5.4): the Games library is
+  removed; the settings window and the tray gain a Simplified Chinese
+  interface and a Claude visual style. Mouse configuration, macros and the
+  tray app keep their function.
+- Fixed narrow-window button wrapping, overlong macro names in lists,
+  recovery after a failed mouse read, and error banners that never hid.
+
 ## 0.5.4 (2026-11-25)
 
 - The Razer Viper V2 Pro is verified through its bundled receiver (product
