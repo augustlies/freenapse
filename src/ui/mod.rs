@@ -16,6 +16,7 @@ mod pages;
 mod record;
 #[cfg(test)]
 mod render_tests;
+mod shortcut;
 
 use std::ffi::c_void;
 use std::mem;
@@ -242,6 +243,9 @@ pub enum Id {
     Category(usize),
     Option(usize),
     KeyEdit,
+    KeyCapture,
+    KeyPreset,
+    KeyTyping,
     /// The text box of the Text function on the Customize page.
     TextEdit,
     MacroPlay,
@@ -491,6 +495,7 @@ pub struct Ui {
     pub(crate) layer: Layer,
     /// Config key ("back", "hypershift.back") whose keyboard assignment is being typed.
     pub(crate) key_mode: Option<String>,
+    pub(crate) key_typing: bool,
     /// Button key whose Text function is being typed (the edit box shows before a text exists).
     pub(crate) text_mode: Option<String>,
     pub(crate) autostart: bool,
@@ -621,6 +626,7 @@ unsafe fn create(owner: HWND) -> HWND {
         sel_button: 0,
         layer: Layer::Normal,
         key_mode: None,
+        key_typing: false,
         text_mode: None,
         autostart: autostart::is_enabled(),
         rotation_last: 5,
@@ -713,7 +719,34 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_LBUTTONDOWN => {
             SetFocus(hwnd);
-            ui.mouse_down(lo_x(lparam), hi_y(lparam));
+            let (x, y) = (lo_x(lparam), hi_y(lparam));
+            let hit_capture = ui.hit(x, y).is_some_and(|i| ui.widgets[i].id == Id::KeyCapture);
+            if shortcut::stop(hwnd) {
+                ui.layout();
+                InvalidateRect(hwnd, ptr::null(), 0);
+                if hit_capture {
+                    return 0;
+                }
+            }
+            ui.mouse_down(x, y);
+            0
+        }
+        WM_ACTIVATE if wparam as u16 == WA_INACTIVE as u16 => {
+            if shortcut::stop(hwnd) {
+                ui.layout();
+                InvalidateRect(hwnd, ptr::null(), 0);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        shortcut::WM_SHORTCUT_INPUT => {
+            if let Some((target, keys)) = shortcut::finished(hwnd) {
+                if ui.page == Page::Customize && ui.button_key() == target {
+                    ui.assign_shortcut(&keys);
+                    return 0;
+                }
+            }
+            ui.layout();
+            InvalidateRect(hwnd, ptr::null(), 0);
             0
         }
         WM_LBUTTONUP => {
@@ -791,6 +824,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             0
         }
         WM_DESTROY => {
+            shortcut::stop(hwnd);
             KillTimer(hwnd, TIMER_TICK);
             KillTimer(hwnd, TIMER_BATTERY);
             KillTimer(hwnd, TIMER_RECORD);
@@ -2121,26 +2155,10 @@ impl Ui {
                 }
             }
             Id::KeyEdit => {
-                if text.is_empty() {
-                    return;
+                if !text.is_empty() {
+                    self.assign_shortcut(&text);
                 }
-                let key = self.button_key();
-                // Keep a turbo rate that was already set on this button.
-                let rate = self.layer_buttons().get(&key).map(|s| pages::turbo_split(s).1).unwrap_or(None);
-                let spec = pages::with_turbo(&format!("key:{}", text.to_lowercase()), rate);
-                match parse_button(&spec) {
-                    Ok(Some(_)) => {
-                        self.key_mode = None;
-                        if self.layer_buttons().get(&key) != Some(&spec) {
-                            self.layer_buttons_mut().insert(key, spec);
-                            let w = self.button_write();
-                            self.commit(w);
-                            return;
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(e) => self.set_status(&e, ERR),
-                }
+                return;
             }
             Id::TextEdit => {
                 if text.is_empty() {
@@ -2180,6 +2198,30 @@ impl Ui {
     // ------------------------------------------------------------------
     // Changes
     // ------------------------------------------------------------------
+
+    pub(crate) fn shortcut_preview(&self) -> Option<String> {
+        shortcut::preview(self.hwnd)
+    }
+
+    unsafe fn assign_shortcut(&mut self, keys: &str) {
+        let key = self.button_key();
+        let rate = self.layer_buttons().get(&key).and_then(|spec| pages::turbo_split(spec).1);
+        let spec = pages::with_turbo(&format!("key:{}", keys.to_lowercase()), rate);
+        match parse_button(&spec) {
+            Ok(Some(_)) => {
+                self.key_mode = None;
+                if self.layer_buttons().get(&key) != Some(&spec) {
+                    self.layer_buttons_mut().insert(key, spec);
+                    self.commit(self.button_write());
+                    return;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => self.set_status(&e, ERR),
+        }
+        self.layout();
+        InvalidateRect(self.hwnd, ptr::null(), 0);
+    }
 
     /// The physical buttons of the open mouse (the common layout when none is open).
     pub(crate) fn buttons(&self) -> &'static [PhysicalButton] {
@@ -2673,6 +2715,7 @@ impl Ui {
             Id::SelectButton(i) => {
                 self.sel_button = i.min(self.buttons().len() - 1);
                 self.key_mode = None;
+                self.key_typing = false;
                 self.layout();
                 InvalidateRect(self.hwnd, ptr::null(), 0);
                 return;
@@ -2680,6 +2723,7 @@ impl Ui {
             Id::Layer => {
                 self.layer = if v == 0 { Layer::Normal } else { Layer::Hypershift };
                 self.key_mode = None;
+                self.key_typing = false;
                 self.layout();
                 InvalidateRect(self.hwnd, ptr::null(), 0);
                 return;
@@ -2688,6 +2732,7 @@ impl Ui {
                 let c = (v as usize).min(pages::CATEGORIES.len() - 1);
                 let key = self.button_key();
                 self.key_mode = None;
+                self.key_typing = false;
                 self.text_mode = None;
                 let spec = match pages::CATEGORIES[c] {
                     "Default" => None,
@@ -2697,7 +2742,7 @@ impl Ui {
                         Some(format!("mouse:{}", if crate::device::button_code(own).is_some() { own } else { "left" }))
                     }
                     "Keyboard" => {
-                        // Show the key box; nothing is written until a key name is typed.
+                        // Open the keyboard settings without changing the assignment.
                         if !self.layer_buttons().get(&key).is_some_and(|s| s.starts_with("key:")) {
                             self.key_mode = Some(key);
                         }
@@ -2767,6 +2812,29 @@ impl Ui {
                     }
                 }
                 self.button_write()
+            }
+            Id::KeyCapture => {
+                if self.shortcut_preview().is_some() {
+                    shortcut::stop(self.hwnd);
+                    self.key_typing = false;
+                } else if !shortcut::start(self.hwnd, self.button_key()) {
+                    self.set_status("Could not record the shortcut. Use a preset or type the key names.", ERR);
+                }
+                self.layout();
+                InvalidateRect(self.hwnd, ptr::null(), 0);
+                return;
+            }
+            Id::KeyPreset => {
+                if let Some((_, keys)) = shortcut::PRESETS.get(v as usize) {
+                    self.assign_shortcut(keys);
+                }
+                return;
+            }
+            Id::KeyTyping => {
+                self.key_typing = !self.key_typing;
+                self.layout();
+                InvalidateRect(self.hwnd, ptr::null(), 0);
+                return;
             }
             Id::KeyEdit | Id::TextEdit | Id::MacroName => return,
         };

@@ -7,6 +7,7 @@ use windows_sys::Win32::Graphics::Gdi::HDC;
 
 use super::draw::theme::*;
 use super::draw::*;
+use super::shortcut;
 use super::{FontKind, Id, Kind, Layer, Page, Ui, Widget};
 use crate::accel::Mode;
 use crate::config::{MacroConfig, parse_button};
@@ -1118,11 +1119,38 @@ fn customize(ui: &Ui, f: &mut Form) {
         }
         CAT_KEYBOARD => {
             let cur = base.strip_prefix("key:").unwrap_or("");
-            f.edit("Key combination", "Press Enter to save", cur, false, Id::KeyEdit);
+            let presets = shortcut::PRESETS.map(|(label, _)| label.to_string());
+            let chosen = shortcut::PRESETS.iter().position(|(_, keys)| *keys == cur);
+            f.chips_wide("Presets", &presets, chosen, Id::KeyPreset);
+            let active = ui.shortcut_preview();
+            let current = match active.as_deref() {
+                Some("") => "Press the keys together".to_string(),
+                Some(keys) => format!("{keys} …"),
+                None if cur.is_empty() => "No shortcut assigned".to_string(),
+                None => shortcut::display(cur),
+            };
+            let button = if active.is_some() { "Cancel recording" } else { "Record shortcut" };
+            let h = f.label("Key combination", &current);
+            let w = (f.measure(f.bold, button) + 28).min(f.cw());
+            f.push(
+                Id::KeyCapture,
+                f.right() - w,
+                f.y + (h - BUTTON_H) / 2,
+                w,
+                BUTTON_H,
+                Kind::Button { text: button.to_string(), primary: active.is_none(), enabled: true, icon: None },
+            );
+            f.y += h;
+            if active.is_none() {
+                let manual = if ui.key_typing { "Hide manual entry" } else { "Type key names" };
+                f.buttons(&[(manual, Id::KeyTyping, false)]);
+            }
+            if ui.key_typing {
+                f.edit("Key names", "Use + between keys, e.g. ctrl+shift+c. Press Enter to save.", cur, false, Id::KeyEdit);
+            }
             if base.starts_with("key:") {
                 turbo_controls(f, rate);
             }
-            f.note("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, and the punctuation keys. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.");
         }
         CAT_MACRO => {
             let bound = spec.and_then(|s| parse_button(s).ok().flatten()).and_then(|f| f.macro_binding());
@@ -1655,8 +1683,51 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     windows_sys::Win32::Graphics::Gdi::SelectClipRgn(dc, 0);
     windows_sys::Win32::Graphics::Gdi::DeleteObject(rgn);
     round(dc, &body, s(g.w / 2), None, Some((rgb(0x5a, 0x5b, 0x5e), s(2))));
-    polyline(dc, &[POINT { x: dx(g.cx), y: dy(g.top + 6) }, POINT { x: dx(g.cx), y: dy(split) }], BG, s(2));
-    polyline(dc, &[POINT { x: dx(l + 2), y: dy(split) }, POINT { x: dx(rt - 2), y: dy(split) }], BG, s(2));
+    let edge = rgb(0x69, 0x68, 0x65);
+    polyline(dc, &[POINT { x: dx(g.cx), y: dy(g.top + 6) }, POINT { x: dx(g.cx), y: dy(split) }], edge, s(1));
+    polyline(dc, &[POINT { x: dx(l + 2), y: dy(split) }, POINT { x: dx(rt - 2), y: dy(split) }], edge, s(1));
+    // Separate the two sculpted click panels from the palm shell.
+    polyline(
+        dc,
+        &[
+            POINT { x: dx(l + 4), y: dy(g.top + g.h * 8 / 100) },
+            POINT { x: dx(l + 8), y: dy(g.top + g.h * 30 / 100) },
+            POINT { x: dx(l + 14), y: dy(split - 3) },
+        ],
+        rgb(0x54, 0x55, 0x58),
+        s(1),
+    );
+    polyline(
+        dc,
+        &[
+            POINT { x: dx(rt - 4), y: dy(g.top + g.h * 8 / 100) },
+            POINT { x: dx(rt - 8), y: dy(g.top + g.h * 30 / 100) },
+            POINT { x: dx(rt - 14), y: dy(split - 3) },
+        ],
+        rgb(0x54, 0x55, 0x58),
+        s(1),
+    );
+    // Small engraved mark on the palm gives the top shell a recognizable center.
+    let mark_y = dy(g.top + g.h * 76 / 100);
+    let mark = rgb(0x75, 0x72, 0x6c);
+    polygon(
+        dc,
+        &[
+            POINT { x: dx(g.cx), y: mark_y - s(7) },
+            POINT { x: dx(g.cx + 7), y: mark_y - s(1) },
+            POINT { x: dx(g.cx + 4), y: mark_y + s(7) },
+            POINT { x: dx(g.cx - 4), y: mark_y + s(7) },
+            POINT { x: dx(g.cx - 7), y: mark_y - s(1) },
+        ],
+        Some(mark),
+        None,
+    );
+    polyline(
+        dc,
+        &[POINT { x: dx(g.cx - 4), y: mark_y }, POINT { x: dx(g.cx), y: mark_y + s(3) }, POINT { x: dx(g.cx + 4), y: mark_y }],
+        rgb(0x35, 0x36, 0x38),
+        s(1),
+    );
 
     // Scroll wheel and the scroll up/down arrows.
     let wheel_w = g.w / 6;
@@ -1665,7 +1736,16 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     let wheel = RECT { left: dx(g.cx - wheel_w / 2), top: dy(wheel_y), right: dx(g.cx + wheel_w / 2), bottom: dy(wheel_y + wheel_h) };
     let (wt, wb) = hl(2);
     clip_round(dc, &wheel, s(wheel_w / 2), || vgradient(dc, &wheel, wt, wb));
-    round(dc, &wheel, s(wheel_w / 2), None, Some((BG, s(2))));
+    round(dc, &wheel, s(wheel_w / 2), None, Some((rgb(0x86, 0x82, 0x79), s(1))));
+    // Fine rubber treads, clipped to the wheel's capsule.
+    clip_round(dc, &wheel, s(wheel_w / 2), || {
+        for tread in 1..6 {
+            let yy = wheel.top + (wheel.bottom - wheel.top) * tread / 6;
+            polyline(dc, &[POINT { x: wheel.left + s(3), y: yy }, POINT { x: wheel.right - s(3), y: yy }], rgb(0x70, 0x6c, 0x65), s(1));
+        }
+        let shine = RECT { left: wheel.left + s(4), top: wheel.top + s(4), right: wheel.left + s(7), bottom: wheel.bottom - s(4) };
+        round(dc, &shine, s(2), Some(rgb(0x94, 0x8f, 0x86)), None);
+    });
     let arrow = |up: bool, col: u32| {
         let cx = dx(g.cx);
         let (y0, y1) = if up { (dy(wheel_y - 6), dy(wheel_y - 14)) } else { (dy(wheel_y + wheel_h + 6), dy(wheel_y + wheel_h + 14)) };
@@ -1693,18 +1773,31 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
         let rr = RECT { left: dx(ex), top: dy(ey), right: dx(ex + ew), bottom: dy(ey + eh) };
         let (t, b) = hl(i);
         clip_round(dc, &rr, s(3), || vgradient(dc, &rr, t, b));
-        round(dc, &rr, s(3), None, Some((BG, s(1))));
+        round(dc, &rr, s(3), None, Some((rgb(0x87, 0x82, 0x78), s(1))));
+        polyline(dc, &[POINT { x: rr.left + s(3), y: rr.top + s(2) }, POINT { x: rr.right - s(3), y: rr.top + s(2) }], rgb(0x9a, 0x96, 0x8d), s(1));
     }
 
     // Callout labels with leader lines.
-    let label = |i: usize, text_: &str, anchor: POINT, left_side: bool| {
+    let mut left_row = 0;
+    let mut right_row = 0;
+    let mut label = |i: usize, text_: &str, anchor: POINT, left_side: bool| {
         let col = if highlight == i { ACCENT } else { MUTED };
         let tw = text_width(dc, ui.fonts().small, text_);
+        let row = if left_side {
+            let row = left_row;
+            left_row += 1;
+            row
+        } else {
+            let row = right_row;
+            right_row += 1;
+            row
+        };
+        let label_y = dy(g.top + 8 + row * 22);
         let lx = if left_side { anchor.x - s(26) - tw } else { dx(rt + 16) };
-        let end = POINT { x: if left_side { anchor.x - s(22) } else { dx(rt + 12) }, y: anchor.y };
+        let end = POINT { x: if left_side { anchor.x - s(22) } else { dx(rt + 12) }, y: label_y };
         polyline(dc, &[anchor, end], col, s(1));
         circle(dc, anchor.x, anchor.y, s(3), Some(col), None);
-        text(dc, &rect(lx, anchor.y - s(9), tw + s(4), s(18)), text_, ui.fonts().small, col, DT_ROW);
+        text(dc, &rect(lx, label_y - s(9), tw + s(4), s(18)), text_, ui.fonts().small, col, DT_ROW);
     };
     // Left side: the left button and the two side buttons. Right side: wheel and right button.
     label(0, "Left click", POINT { x: dx(l + 4), y: dy(g.top + g.h * 24 / 100) }, true);
@@ -1718,6 +1811,21 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
         label(i, "Scroll down", POINT { x: dx(g.cx + 6), y: dy(wheel_y + wheel_h + 10) }, false);
     }
     label(1, "Right click", POINT { x: dx(rt - 6), y: dy(g.top + g.h * 38 / 100) }, false);
+    for (name, label_text) in [
+        ("dpi", "DPI"),
+        ("dpi-up", "DPI up"),
+        ("dpi-down", "DPI down"),
+        ("scroll-mode", "Wheel mode"),
+        ("tilt-left", "Wheel left"),
+        ("tilt-right", "Wheel right"),
+    ] {
+        let Some(index) = ui.buttons().iter().position(|button| button.name == name) else { continue };
+        let Some((_, (ex, ey, ew, eh))) = extra_shapes(&g, ui.buttons()).into_iter().find(|(button, _)| *button == name) else { continue };
+        label(index, label_text, POINT { x: dx(ex + ew), y: dy(ey + eh / 2) }, false);
+    }
+    if let Some(index) = ui.buttons().iter().position(|button| button.name == "clutch") {
+        label(index, "Clutch", POINT { x: dx(l), y: dy(g.top + g.h * 66 / 100) }, true);
+    }
     let _ = regions;
 }
 

@@ -162,6 +162,10 @@ DPI up	提高 DPI
 DPI down	降低 DPI
 Wheel tilt left	滚轮左倾
 Wheel tilt right	滚轮右倾
+Wheel mode	滚轮模式
+Wheel left	滚轮左倾
+Wheel right	滚轮右倾
+Clutch	灵敏度离合键
 Sensitivity clutch	灵敏度离合
 Profile button	配置切换键
 Scroll mode button	滚动模式键
@@ -190,7 +194,19 @@ Function	功能
 Sleep, Power and Wake send the system's power keys, like the keys on some keyboards. Windows decides what happens (sleep, shut down, wake).	休眠、电源与唤醒会发送系统电源键，具体行为由 Windows 电源设置决定。
 Key combination	组合键
 Press Enter to save	按 Enter 保存
-Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, and the punctuation keys. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.	支持字母、数字、f1-f24、enter、esc、space、方向键及标点键等。修饰键：ctrl、shift、alt、win，例如 ctrl+shift+c。
+Presets	常用快捷键
+Copy · Ctrl+C	复制 · Ctrl+C
+Paste · Ctrl+V	粘贴 · Ctrl+V
+Screenshot · Win+Shift+S	截图 · Win+Shift+S
+No shortcut assigned	尚未设置快捷键
+Record shortcut	录入快捷键
+Cancel recording	取消录入
+Press the keys together	请按下组合键
+Hide manual entry	收起手动输入
+Type key names	手动输入键名
+Key names	键名
+Use + between keys, e.g. ctrl+shift+c. Press Enter to save.	用 + 连接键名，例如 ctrl+shift+c。按 Enter 保存。
+Could not record the shortcut. Use a preset or type the key names.	无法录入快捷键。请选择预设，或手动输入键名。
 Playback	播放方式
 Repeat count	重复次数
 The macro plays from the mouse's own memory, so it works without any software. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press.	宏保存在鼠标内，无需软件运行。按住循环在松开后停止；按下切换可开始或停止；逐步播放每次执行一步。

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.6 (2026-11-27)
+
+- Keyboard assignments can be recorded by pressing a shortcut, including Ctrl, Shift, Alt and Win modifiers. Added one-click Copy, Paste and Windows snipping-tool screenshot presets, plus optional manual entry.
+- Redrew the mouse diagram with distinct scroll-wheel, button and shell details, and clearer callouts for assignable controls.
+
+
 ## 0.5.5 (2026-11-27)
 
 - Personal build on top of 0.5.4 (个人版，基于 0.5.4): the Games library is

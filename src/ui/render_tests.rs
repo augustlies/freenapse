@@ -171,7 +171,7 @@ fn all_pages_render_at_supported_sizes_and_scales() {
                 let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, 0, 0);
                 assert_ne!(bitmap, 0);
                 let old = SelectObject(dc, bitmap);
-                for state in ["Ready", "Disconnected", "Loading", "Error", "Asleep", "Overflow"] {
+                for state in ["Ready", "Disconnected", "Loading", "Error", "Asleep", "Overflow", "Keyboard"] {
                     ui.cfg = Config::default();
                     ui.last_good = ui.cfg.clone();
                     ui.status = None;
@@ -193,6 +193,10 @@ fn all_pages_render_at_supported_sizes_and_scales() {
                         "Asleep" => {
                             ui.take_battery(Err(HidError::NoResponse));
                         }
+                        "Keyboard" => {
+                            ui.cfg.buttons.insert("left".into(), "key:ctrl+c".into());
+                            ui.sel_button = 0;
+                        }
                         "Overflow" => {
                             ui.cfg.macros = (0..18)
                                 .map(|i| MacroConfig {
@@ -210,16 +214,22 @@ fn all_pages_render_at_supported_sizes_and_scales() {
                         ui.page = page;
                         ui.scroll = 0;
                         ui.layout();
-                        if page == Page::Customize && state == "Overflow" {
+                        if page == Page::Customize && matches!(state, "Overflow" | "Keyboard") {
+                            let target = if state == "Keyboard" { Id::KeyPreset } else { Id::Option(0) };
                             let top = ui
                                 .widgets
                                 .iter()
-                                .find_map(|w| match &w.kind {
-                                    Kind::Chips { selected: Some(_), .. } if w.id == Id::Option(0) => Some(w.rect.top),
-                                    _ => None,
+                                .find_map(|w| {
+                                    if state == "Keyboard" && w.id == target {
+                                        Some(w.rect.top)
+                                    } else if state == "Overflow" && w.id == target && matches!(&w.kind, Kind::Chips { selected: Some(_), .. }) {
+                                        Some(w.rect.top)
+                                    } else {
+                                        None
+                                    }
                                 })
-                                .expect("long selected macro must be rendered");
-                            ui.scroll = (top - ui.s(48)).clamp(0, (ui.content_h - ui.view_h()).max(0));
+                                .expect("customize controls must be rendered");
+                            ui.scroll = (top - ui.s(if state == "Keyboard" { 220 } else { 48 })).clamp(0, (ui.content_h - ui.view_h()).max(0));
                             ui.layout();
                         }
                         for widget in &ui.widgets {
@@ -251,7 +261,8 @@ fn all_pages_render_at_supported_sizes_and_scales() {
                         if dpi == 96
                             && height == 800
                             && ((width == 1240 && state == "Ready")
-                                || (width == 980 && (page == Page::Power || page == Page::App || (page == Page::Customize && state == "Overflow"))))
+                                || (width == 980 && (page == Page::Power || page == Page::App || (page == Page::Customize && state == "Overflow")))
+                                || (width == 1240 && page == Page::Customize && state == "Keyboard"))
                         {
                             save_bitmap(bits, w, h, &format!("{page:?}-{state}-{width}"));
                         }
