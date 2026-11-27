@@ -1,9 +1,13 @@
 //! Render the real GDI pages under Windows/Wine, without a connected mouse.
 //! Battery values and macro names below are explicit test fixtures, not device readings.
 use super::*;
+use std::sync::Mutex;
+
+static GDI_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
 fn wrapped_chips_keep_indices_and_user_names() {
+    let _guard = GDI_TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     unsafe {
         let dc = GetDC(0);
         for scale in [1.0, 1.25, 1.5, 2.0] {
@@ -41,6 +45,7 @@ fn wrapped_chips_keep_indices_and_user_names() {
 
 #[test]
 fn action_buttons_wrap_inside_the_card() {
+    let _guard = GDI_TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     unsafe {
         let dc = GetDC(0);
         for scale in [1.0, 1.25, 1.5, 2.0] {
@@ -76,6 +81,7 @@ fn action_buttons_wrap_inside_the_card() {
 
 #[test]
 fn errors_and_warnings_wait_for_dismissal() {
+    let _guard = GDI_TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     for color in [ERR, WARN, ACCENT, MUTED] {
         let notice = Notice { title: "Test fixture".into(), detail: String::new(), color, at: Instant::now() - Duration::from_secs(60) };
         assert_eq!(notice.expired(), color != ERR && color != WARN);
@@ -84,6 +90,7 @@ fn errors_and_warnings_wait_for_dismissal() {
 
 #[test]
 fn read_failures_have_retry_and_recover_without_stale_battery() {
+    let _guard = GDI_TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     unsafe {
         let hwnd = create(0);
         assert_ne!(hwnd, 0);
@@ -145,6 +152,7 @@ unsafe fn save_bitmap(bits: *mut c_void, w: i32, h: i32, name: &str) {
 
 #[test]
 fn all_pages_render_at_supported_sizes_and_scales() {
+    let _guard = GDI_TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     unsafe {
         let hwnd = create(0);
         assert_ne!(hwnd, 0);

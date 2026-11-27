@@ -9,6 +9,7 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::{POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::Graphics::GdiPlus::*;
 
 pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
@@ -147,7 +148,7 @@ unsafe fn font(face: &str, px: i32, weight: u32) -> HFONT {
         DEFAULT_CHARSET as u32,
         OUT_DEFAULT_PRECIS as u32,
         CLIP_DEFAULT_PRECIS as u32,
-        CLEARTYPE_QUALITY as u32,
+        ANTIALIASED_QUALITY as u32,
         (DEFAULT_PITCH | FF_DONTCARE) as u32,
         wide(face).as_ptr(),
     )
@@ -379,14 +380,86 @@ pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u
 
 /// For user content and machine values: no catalog lookup.
 pub unsafe fn text_raw(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
+    let color = if [theme::ACCENT, theme::ACCENT_HI, theme::ACCENT_DK].contains(&color) { theme::ACCENT_TEXT } else { color };
+    if gdip_text(dc, r, s, font, color, flags) {
+        return;
+    }
     let w = wide(s);
     let of = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
-    let color = if [theme::ACCENT, theme::ACCENT_HI, theme::ACCENT_DK].contains(&color) { theme::ACCENT_TEXT } else { color };
     SetTextColor(dc, color);
     let mut rr = *r;
     DrawTextW(dc, w.as_ptr(), -1, &mut rr, flags);
     SelectObject(dc, of);
+}
+
+unsafe fn gdip_text(dc: HDC, r: &RECT, s: &str, hfont: HFONT, color: u32, flags: u32) -> bool {
+    static STARTUP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let token = *STARTUP.get_or_init(|| {
+        let input = GdiplusStartupInput { GdiplusVersion: 1, DebugEventCallback: 0, SuppressBackgroundThread: 0, SuppressExternalCodecs: 0 };
+        let mut token = 0;
+        if unsafe { GdiplusStartup(&mut token, &input, ptr::null_mut()) } == Ok { token } else { 0 }
+    });
+    if token == 0 || s.is_empty() {
+        return false;
+    }
+
+    let mut graphics = ptr::null_mut();
+    let mut gpfont = ptr::null_mut();
+    let mut format = ptr::null_mut();
+    let mut brush = ptr::null_mut();
+    if GdipCreateFromHDC(dc, &mut graphics) != Ok || graphics.is_null() {
+        return false;
+    }
+
+    let old = SelectObject(dc, hfont);
+    let font_status = GdipCreateFontFromDC(dc, &mut gpfont);
+    SelectObject(dc, old);
+    let status = if font_status == Ok
+        && !gpfont.is_null()
+        && GdipCreateStringFormat(0, 0, &mut format) == Ok
+        && !format.is_null()
+        && GdipCreateSolidFill(gdip_color(color), &mut brush) == Ok
+        && !brush.is_null()
+    {
+        let no_wrap = if flags & DT_SINGLELINE_ != 0 { StringFormatFlagsNoWrap } else { 0 };
+        let alignment = if flags & DT_CENTER_ != 0 { StringAlignmentCenter } else { StringAlignmentNear };
+        let line_alignment = if flags & DT_VCENTER_ != 0 { StringAlignmentCenter } else { StringAlignmentNear };
+        GdipSetTextRenderingHint(graphics, TextRenderingHintAntiAliasGridFit);
+        GdipSetStringFormatFlags(format, no_wrap);
+        GdipSetStringFormatAlign(format, alignment);
+        GdipSetStringFormatLineAlign(format, line_alignment);
+        if flags & DT_END_ELLIPSIS_ != 0 {
+            GdipSetStringFormatTrimming(format, StringTrimmingEllipsisCharacter);
+        }
+        let wide = wide(s);
+        let text_inset = if flags & DT_END_ELLIPSIS_ != 0 { 4.0 } else { 0.0 };
+        let layout = RectF {
+            X: r.left as f32 - text_inset,
+            Y: r.top as f32,
+            Width: (r.right - r.left).max(0) as f32 + text_inset * 2.0,
+            Height: (r.bottom - r.top).max(0) as f32,
+        };
+        GdipDrawString(graphics, wide.as_ptr(), (wide.len() - 1) as i32, gpfont, &layout, format, brush as *const GpBrush)
+    } else {
+        GenericError
+    };
+
+    if !brush.is_null() {
+        GdipDeleteBrush(brush as *mut GpBrush);
+    }
+    if !format.is_null() {
+        GdipDeleteStringFormat(format);
+    }
+    if !gpfont.is_null() {
+        GdipDeleteFont(gpfont);
+    }
+    GdipDeleteGraphics(graphics);
+    status == Ok
+}
+
+fn gdip_color(color: u32) -> u32 {
+    0xff00_0000 | ((color & 0xff) << 16) | (color & 0x00ff_00) | ((color >> 16) & 0xff)
 }
 
 pub unsafe fn text_width(dc: HDC, font: HFONT, s: &str) -> i32 {
@@ -520,9 +593,17 @@ pub unsafe fn glass(dc: HDC, r: &RECT, radius: i32, top: u32, bottom: u32, borde
     round(dc, r, radius, None, Some((border, 1)));
 }
 
-/// A flat card: fill, top highlight and stroke, no shadow.
+/// A warm frosted surface: a softened palette gradient, diffuse top light and a fine rim.
 pub unsafe fn card(dc: HDC, r: &RECT, radius: i32) {
-    round(dc, r, radius, Some(theme::CARD), Some((theme::LINE, 1)));
+    let top = mix(theme::CARD, theme::PANEL, 0.62);
+    let bottom = mix(theme::CARD, theme::PANEL, 0.40);
+    let inset = inset(r, 1, 1);
+    clip_round(dc, r, radius, || {
+        vgradient(dc, r, top, bottom);
+        fill(dc, &rect(r.left + 2, r.top + 1, r.right - r.left - 4, 1), mix(theme::WHITE, top, 0.28));
+    });
+    round(dc, r, radius, None, Some((mix(theme::LINE, theme::WHITE, 0.32), 1)));
+    round(dc, &inset, (radius - 1).max(1), None, Some((mix(theme::WHITE, top, 0.5), 1)));
 }
 
 /// Soft radial glow of `color` around (cx, cy).

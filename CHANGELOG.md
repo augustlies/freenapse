@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.7 (2026-11-27)
+
+- Changed UI text to grayscale antialiasing to remove colored ClearType fringes from the buffered GDI surface.
+- Restyled cards with a warm frosted-glass finish: a soft cream gradient, diffuse top light and fine double rim.
+
 ## 0.5.6 (2026-11-27)
 
 - Keyboard assignments can be recorded by pressing a shortcut, including Ctrl, Shift, Alt and Win modifiers. Added one-click Copy, Paste and Windows snipping-tool screenshot presets, plus optional manual entry.
