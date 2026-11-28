@@ -1659,11 +1659,10 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     let rt = g.cx + g.w / 2;
     let split = g.top + g.h * 42 / 100;
     let body = RECT { left: dx(l), top: dy(g.top), right: dx(rt), bottom: dy(g.top + g.h) };
-    let hl = |i: usize| if highlight == i { (ACCENT_HI, ACCENT) } else { (rgb(0x46, 0x47, 0x4b), rgb(0x34, 0x35, 0x38)) };
+    let hl = |i: usize| if highlight == i { (ACCENT_HI, ACCENT) } else { (rgb(0x2d, 0x32, 0x3d), rgb(0x23, 0x27, 0x30)) };
 
-    // Body silhouette (rounded, lit from the top), then the two main buttons on top of it.
-    shadow(dc, &body, s(g.w / 2), 4);
-    clip_round(dc, &body, s(g.w / 2), || vgradient(dc, &body, rgb(0x3a, 0x3b, 0x3e), rgb(0x24, 0x25, 0x27)));
+    // Matte carbon-graphite silhouette, then the two main buttons clipped to it.
+    clip_round(dc, &body, s(g.w / 2), || vgradient(dc, &body, rgb(0x26, 0x2a, 0x33), rgb(0x1b, 0x1e, 0x25)));
     let btn = |i: usize| -> RECT {
         if i == 0 {
             RECT { left: dx(l), top: dy(g.top), right: dx(g.cx), bottom: dy(split) }
@@ -1671,19 +1670,16 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
             RECT { left: dx(g.cx), top: dy(g.top), right: dx(rt), bottom: dy(split) }
         }
     };
-    // Clip the button fills to the body outline.
     let rgn = windows_sys::Win32::Graphics::Gdi::CreateRoundRectRgn(body.left, body.top, body.right + 1, body.bottom + 1, s(g.w), s(g.w));
     windows_sys::Win32::Graphics::Gdi::SelectClipRgn(dc, rgn);
     for i in 0..2 {
         let (top, bot) = hl(i);
         vgradient(dc, &btn(i), top, bot);
     }
-    // Light from the top left.
-    reflection(dc, &body, 34);
     windows_sys::Win32::Graphics::Gdi::SelectClipRgn(dc, 0);
     windows_sys::Win32::Graphics::Gdi::DeleteObject(rgn);
-    round(dc, &body, s(g.w / 2), None, Some((rgb(0x5a, 0x5b, 0x5e), s(2))));
-    let edge = rgb(0x69, 0x68, 0x65);
+    round(dc, &body, s(g.w / 2), None, Some((rgb(0x42, 0x4a, 0x59), s(2))));
+    let edge = rgb(0x3b, 0x42, 0x50);
     polyline(dc, &[POINT { x: dx(g.cx), y: dy(g.top + 6) }, POINT { x: dx(g.cx), y: dy(split) }], edge, s(1));
     polyline(dc, &[POINT { x: dx(l + 2), y: dy(split) }, POINT { x: dx(rt - 2), y: dy(split) }], edge, s(1));
     // Separate the two sculpted click panels from the palm shell.

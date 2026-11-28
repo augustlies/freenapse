@@ -1,7 +1,7 @@
 //! Small GDI helpers: colours, fonts, rounded shapes, gradients, translucent
 //! layers (AlphaBlend), icon glyphs from the Segoe icon font, and text.
 
-#![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
+#![allow(dead_code, non_snake_case, unsafe_op_in_unsafe_fn)]
 
 use std::ffi::c_void;
 use std::mem;
@@ -25,30 +25,30 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     ch(0) | (ch(8) << 8) | (ch(16) << 16)
 }
 
-/// Claude reference palette adapted to a native settings window.
-/// See DESIGN.md and claude/DESIGN.md. Dark ink on coral meets 4.5:1.
+/// Matte industrial dark palette for a native hardware control utility.
+/// Verified against tools/contrast.py (WCAG AA >= 4.5:1 text, >= 3:1 tracks).
 pub mod theme {
     use super::rgb;
-    pub const BG: u32 = rgb(0xf5, 0xf0, 0xe8);
-    pub const PANEL: u32 = rgb(0xfa, 0xf9, 0xf5);
-    pub const CARD: u32 = rgb(0xef, 0xe9, 0xde);
-    pub const CARD_HI: u32 = rgb(0xe8, 0xe0, 0xd2);
-    pub const FIELD: u32 = rgb(0xfa, 0xf9, 0xf5);
-    pub const FIELD_HI: u32 = rgb(0xe8, 0xe0, 0xd2);
-    pub const LINE: u32 = rgb(0xd8, 0xd0, 0xc4);
-    pub const TRACK: u32 = rgb(0x88, 0x80, 0x75);
-    pub const DIVIDER: u32 = rgb(0xe0, 0xd8, 0xcc);
-    pub const TEXT: u32 = rgb(0x14, 0x14, 0x13);
-    pub const MUTED: u32 = rgb(0x62, 0x60, 0x5a);
-    pub const DIM: u32 = rgb(0x68, 0x66, 0x60);
-    pub const ACCENT: u32 = rgb(0xcc, 0x78, 0x5c);
-    pub const ACCENT_DK: u32 = rgb(0xb8, 0x69, 0x4e);
-    pub const ACCENT_HI: u32 = rgb(0xd4, 0x86, 0x6c);
-    pub const ON_ACCENT: u32 = rgb(0x14, 0x14, 0x13);
-    pub const ACCENT_TEXT: u32 = rgb(0x91, 0x4a, 0x34);
-    pub const WARN: u32 = rgb(0x83, 0x5c, 0x0b);
-    pub const ERR: u32 = rgb(0xab, 0x31, 0x31);
-    pub const BLUE: u32 = rgb(0x29, 0x71, 0x65);
+    pub const BG: u32 = rgb(0x11, 0x12, 0x15);
+    pub const PANEL: u32 = rgb(0x15, 0x17, 0x1b);
+    pub const CARD: u32 = rgb(0x1b, 0x1e, 0x24);
+    pub const CARD_HI: u32 = rgb(0x23, 0x27, 0x30);
+    pub const FIELD: u32 = rgb(0x13, 0x15, 0x19);
+    pub const FIELD_HI: u32 = rgb(0x21, 0x25, 0x2e);
+    pub const LINE: u32 = rgb(0x2a, 0x2f, 0x3a);
+    pub const TRACK: u32 = rgb(0x6c, 0x75, 0x86);
+    pub const DIVIDER: u32 = rgb(0x23, 0x27, 0x30);
+    pub const TEXT: u32 = rgb(0xf3, 0xf5, 0xf8);
+    pub const MUTED: u32 = rgb(0xa1, 0xaa, 0xba);
+    pub const DIM: u32 = rgb(0x8e, 0x97, 0xa8);
+    pub const ACCENT: u32 = rgb(0x22, 0xc5, 0x5e);
+    pub const ACCENT_DK: u32 = rgb(0x19, 0xa3, 0x4c);
+    pub const ACCENT_HI: u32 = rgb(0x34, 0xd4, 0x6e);
+    pub const ON_ACCENT: u32 = rgb(0x08, 0x14, 0x0c);
+    pub const ACCENT_TEXT: u32 = rgb(0x4a, 0xde, 0x80);
+    pub const WARN: u32 = rgb(0xf5, 0x9e, 0x0b);
+    pub const ERR: u32 = rgb(0xf8, 0x71, 0x71);
+    pub const BLUE: u32 = rgb(0x38, 0xbd, 0xf8);
     pub const WHITE: u32 = rgb(0xff, 0xff, 0xff);
     pub const BLACK: u32 = rgb(0, 0, 0);
 }
@@ -98,10 +98,12 @@ pub struct Fonts {
     pub caps: HFONT,
     /// Subtitle 20 semibold.
     pub h2: HFONT,
-    /// Title 28 semibold: the page title.
+    /// Title 22 semibold sans-serif: the page title.
     pub title: HFONT,
-    /// Display 40 semibold: the battery percentage.
+    /// Display 38 bold monospace: the battery percentage telemetry readout.
     pub big: HFONT,
+    /// Monospace 13 semibold: numeric telemetry (DPI, Hz, curve coords, battery label).
+    pub mono: HFONT,
     /// Body large 18 semibold: the wordmark.
     pub logo: HFONT,
     /// Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10) at three sizes.
@@ -118,10 +120,11 @@ impl Fonts {
             bold: ui_font(Face::Text, px(14.0), true),
             small: ui_font(Face::Small, px(12.0), false),
             caps: ui_font(Face::Small, px(12.0), true),
-            h2: ui_font(Face::Display, px(20.0), true),
-            title: first_font(if cfg!(feature = "zh-cn") { &["Noto Serif CJK SC", "SimSun"] } else { &["Georgia", "Times New Roman"] }, px(28.0), FW_NORMAL),
-            big: ui_font(Face::Display, px(40.0), true),
-            logo: ui_font(Face::Display, px(18.0), true),
+            h2: ui_font(Face::Display, px(18.0), true),
+            title: ui_font(Face::Display, px(22.0), true),
+            big: mono_font(px(38.0), true),
+            mono: mono_font(px(13.0), true),
+            logo: ui_font(Face::Display, px(17.0), true),
             icon: icon_font(px(16.0)),
             icon_lg: icon_font(px(20.0)),
             icon_sm: icon_font(px(12.0)),
@@ -129,7 +132,7 @@ impl Fonts {
     }
 
     pub unsafe fn free(&self) {
-        for f in [self.body, self.bold, self.small, self.caps, self.h2, self.title, self.big, self.logo, self.icon, self.icon_lg, self.icon_sm] {
+        for f in [self.body, self.bold, self.small, self.caps, self.h2, self.title, self.big, self.mono, self.logo, self.icon, self.icon_lg, self.icon_sm] {
             DeleteObject(f);
         }
     }
@@ -197,6 +200,11 @@ unsafe fn ui_font(face: Face, px: i32, semibold: bool) -> HFONT {
         (Face::Display, true) => &["Segoe UI Variable Display Semib", "Segoe UI Semibold", "Segoe UI"],
     };
     first_font(faces, px, if semibold { FW_SEMIBOLD } else { FW_NORMAL })
+}
+
+/// Monospace telemetry font for numeric readouts (DPI, Hz, battery, curve coordinates).
+unsafe fn mono_font(px: i32, bold: bool) -> HFONT {
+    first_font(&["Cascadia Mono", "Consolas", "Courier New"], px, if bold { FW_BOLD } else { FW_NORMAL })
 }
 
 /// The system icon font: Fluent on Windows 11, MDL2 on Windows 10 (same code points).
@@ -332,12 +340,18 @@ unsafe fn with_brush_pen(dc: HDC, fill: Option<u32>, border: Option<(u32, i32)>,
 }
 
 pub unsafe fn round(dc: HDC, r: &RECT, radius: i32, fill: Option<u32>, border: Option<(u32, i32)>) {
+    if gdip_round(dc, r, radius, fill, border) {
+        return;
+    }
     with_brush_pen(dc, fill, border, || {
         RoundRect(dc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
     });
 }
 
 pub unsafe fn ellipse(dc: HDC, r: &RECT, fill: Option<u32>, border: Option<(u32, i32)>) {
+    if gdip_ellipse(dc, r, fill, border) {
+        return;
+    }
     with_brush_pen(dc, fill, border, || {
         Ellipse(dc, r.left, r.top, r.right, r.bottom);
     });
@@ -351,6 +365,9 @@ pub unsafe fn circle(dc: HDC, cx: i32, cy: i32, radius: i32, fill: Option<u32>, 
 /// an open ring, centre (32, 32) radius 17 with its gap at the top right, and
 /// a dot leaving through the gap. Draws only the glyph; the caller paints the tile.
 pub unsafe fn logo_mark(dc: HDC, x: i32, y: i32, size: i32, ring: u32, dot: u32) {
+    if gdip_logo_mark(dc, x, y, size, ring, dot) {
+        return;
+    }
     let s = |v: f32| (v * size as f32 / 64.0).round() as i32;
     let pen = CreatePen(PS_SOLID, s(5.0).max(2), ring);
     let op = SelectObject(dc, pen);
@@ -361,6 +378,9 @@ pub unsafe fn logo_mark(dc: HDC, x: i32, y: i32, size: i32, ring: u32, dot: u32)
 }
 
 pub unsafe fn polyline(dc: HDC, pts: &[POINT], color: u32, width: i32) {
+    if gdip_polyline(dc, pts, color, width) {
+        return;
+    }
     let pen = CreatePen(PS_SOLID, width, color);
     let op = SelectObject(dc, pen);
     Polyline(dc, pts.as_ptr(), pts.len() as i32);
@@ -393,14 +413,158 @@ pub unsafe fn text_raw(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flag
     SelectObject(dc, of);
 }
 
-unsafe fn gdip_text(dc: HDC, r: &RECT, s: &str, hfont: HFONT, color: u32, flags: u32) -> bool {
+unsafe fn gdip_ready() -> bool {
     static STARTUP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let token = *STARTUP.get_or_init(|| {
         let input = GdiplusStartupInput { GdiplusVersion: 1, DebugEventCallback: 0, SuppressBackgroundThread: 0, SuppressExternalCodecs: 0 };
         let mut token = 0;
         if unsafe { GdiplusStartup(&mut token, &input, ptr::null_mut()) } == Ok { token } else { 0 }
     });
-    if token == 0 || s.is_empty() {
+    token != 0
+}
+
+unsafe fn gdip_round(dc: HDC, r: &RECT, radius: i32, fill: Option<u32>, border: Option<(u32, i32)>) -> bool {
+    let w = (r.right - r.left) as f32;
+    let h = (r.bottom - r.top) as f32;
+    if !gdip_ready() || w <= 0.0 || h <= 0.0 {
+        return false;
+    }
+    let mut graphics = ptr::null_mut();
+    if GdipCreateFromHDC(dc, &mut graphics) != Ok || graphics.is_null() {
+        return false;
+    }
+    GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
+    let mut path = ptr::null_mut();
+    let mut ok = false;
+    if GdipCreatePath(FillModeAlternate, &mut path) == Ok && !path.is_null() {
+        let inset = if border.is_some() { 0.5 } else { 0.0 };
+        let x = r.left as f32 + inset;
+        let y = r.top as f32 + inset;
+        let pw = (w - inset * 2.0).max(1.0);
+        let ph = (h - inset * 2.0).max(1.0);
+        let rad = (radius.max(0) as f32).min(pw * 0.5).min(ph * 0.5);
+        let d = (rad * 2.0).max(1.0);
+        if rad <= 0.5 {
+            GdipAddPathRectangle(path, x, y, pw, ph);
+        } else {
+            GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+            GdipAddPathArc(path, x + pw - d, y, d, d, 270.0, 90.0);
+            GdipAddPathArc(path, x + pw - d, y + ph - d, d, d, 0.0, 90.0);
+            GdipAddPathArc(path, x, y + ph - d, d, d, 90.0, 90.0);
+            GdipClosePathFigure(path);
+        }
+        ok = true;
+        if let Some(c) = fill {
+            let mut brush = ptr::null_mut();
+            if GdipCreateSolidFill(gdip_color(c), &mut brush) == Ok && !brush.is_null() {
+                GdipFillPath(graphics, brush as *mut GpBrush, path);
+                GdipDeleteBrush(brush as *mut GpBrush);
+            } else {
+                ok = false;
+            }
+        }
+        if let Some((c, bw)) = border {
+            let mut pen = ptr::null_mut();
+            if GdipCreatePen1(gdip_color(c), bw.max(1) as f32, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+                GdipDrawPath(graphics, pen, path);
+                GdipDeletePen(pen);
+            } else {
+                ok = false;
+            }
+        }
+        GdipDeletePath(path);
+    }
+    GdipDeleteGraphics(graphics);
+    ok
+}
+
+unsafe fn gdip_ellipse(dc: HDC, r: &RECT, fill: Option<u32>, border: Option<(u32, i32)>) -> bool {
+    let w = (r.right - r.left) as f32;
+    let h = (r.bottom - r.top) as f32;
+    if !gdip_ready() || w <= 0.0 || h <= 0.0 {
+        return false;
+    }
+    let mut graphics = ptr::null_mut();
+    if GdipCreateFromHDC(dc, &mut graphics) != Ok || graphics.is_null() {
+        return false;
+    }
+    GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
+    let inset = if border.is_some() { 0.5 } else { 0.0 };
+    let x = r.left as f32 + inset;
+    let y = r.top as f32 + inset;
+    let pw = (w - inset * 2.0).max(1.0);
+    let ph = (h - inset * 2.0).max(1.0);
+    let mut ok = true;
+    if let Some(c) = fill {
+        let mut brush = ptr::null_mut();
+        if GdipCreateSolidFill(gdip_color(c), &mut brush) == Ok && !brush.is_null() {
+            GdipFillEllipse(graphics, brush as *mut GpBrush, x, y, pw, ph);
+            GdipDeleteBrush(brush as *mut GpBrush);
+        } else {
+            ok = false;
+        }
+    }
+    if let Some((c, bw)) = border {
+        let mut pen = ptr::null_mut();
+        if GdipCreatePen1(gdip_color(c), bw.max(1) as f32, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+            GdipDrawEllipse(graphics, pen, x, y, pw, ph);
+            GdipDeletePen(pen);
+        } else {
+            ok = false;
+        }
+    }
+    GdipDeleteGraphics(graphics);
+    ok
+}
+
+unsafe fn gdip_polyline(dc: HDC, pts: &[POINT], color: u32, width: i32) -> bool {
+    if !gdip_ready() || pts.len() < 2 {
+        return false;
+    }
+    let mut graphics = ptr::null_mut();
+    if GdipCreateFromHDC(dc, &mut graphics) != Ok || graphics.is_null() {
+        return false;
+    }
+    GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
+    let mut pen = ptr::null_mut();
+    let mut ok = false;
+    if GdipCreatePen1(gdip_color(color), width.max(1) as f32, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+        let mut fpts: Vec<PointF> = pts.iter().map(|p| PointF { X: p.x as f32, Y: p.y as f32 }).collect();
+        ok = GdipDrawLines(graphics, pen, fpts.as_mut_ptr(), fpts.len() as i32) == Ok;
+        GdipDeletePen(pen);
+    }
+    GdipDeleteGraphics(graphics);
+    ok
+}
+
+unsafe fn gdip_logo_mark(dc: HDC, x: i32, y: i32, size: i32, ring: u32, dot: u32) -> bool {
+    if !gdip_ready() || size <= 0 {
+        return false;
+    }
+    let mut graphics = ptr::null_mut();
+    if GdipCreateFromHDC(dc, &mut graphics) != Ok || graphics.is_null() {
+        return false;
+    }
+    GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
+    let s = |v: f32| v * size as f32 / 64.0;
+    let mut pen = ptr::null_mut();
+    let mut ok = false;
+    if GdipCreatePen1(gdip_color(ring), s(5.2).max(1.8), UnitPixel, &mut pen) == Ok && !pen.is_null() {
+        ok = GdipDrawArc(graphics, pen, x as f32 + s(15.0), y as f32 + s(15.0), s(34.0), s(34.0), -25.0, 295.0) == Ok;
+        GdipDeletePen(pen);
+    }
+    let mut brush = ptr::null_mut();
+    if ok && GdipCreateSolidFill(gdip_color(dot), &mut brush) == Ok && !brush.is_null() {
+        let dr = s(4.8).max(2.0);
+        GdipFillEllipse(graphics, brush as *mut GpBrush, x as f32 + s(50.0) - dr, y as f32 + s(14.0) - dr, dr * 2.0, dr * 2.0);
+        GdipDeleteBrush(brush as *mut GpBrush);
+    }
+    GdipDeleteGraphics(graphics);
+    ok
+}
+
+unsafe fn gdip_text(dc: HDC, r: &RECT, s: &str, hfont: HFONT, color: u32, flags: u32) -> bool {
+    if !gdip_ready() || s.is_empty() {
         return false;
     }
 
@@ -593,17 +757,13 @@ pub unsafe fn glass(dc: HDC, r: &RECT, radius: i32, top: u32, bottom: u32, borde
     round(dc, r, radius, None, Some((border, 1)));
 }
 
-/// A warm frosted surface: a softened palette gradient, diffuse top light and a fine rim.
+/// A crisp matte industrial card surface: flat dark elevation, 1 px stroke and a subtle top edge hairline.
 pub unsafe fn card(dc: HDC, r: &RECT, radius: i32) {
-    let top = mix(theme::CARD, theme::PANEL, 0.62);
-    let bottom = mix(theme::CARD, theme::PANEL, 0.40);
-    let inset = inset(r, 1, 1);
-    clip_round(dc, r, radius, || {
-        vgradient(dc, r, top, bottom);
-        fill(dc, &rect(r.left + 2, r.top + 1, r.right - r.left - 4, 1), mix(theme::WHITE, top, 0.28));
-    });
-    round(dc, r, radius, None, Some((mix(theme::LINE, theme::WHITE, 0.32), 1)));
-    round(dc, &inset, (radius - 1).max(1), None, Some((mix(theme::WHITE, top, 0.5), 1)));
+    round(dc, r, radius, Some(theme::CARD), Some((theme::LINE, 1)));
+    let w = r.right - r.left;
+    if w > radius * 2 + 4 {
+        fill(dc, &rect(r.left + radius, r.top + 1, w - radius * 2, 1), mix(theme::WHITE, theme::CARD, 0.05));
+    }
 }
 
 /// Soft radial glow of `color` around (cx, cy).

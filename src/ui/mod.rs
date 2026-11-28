@@ -885,9 +885,9 @@ impl Ui {
     }
 
     unsafe fn created(&mut self) {
-        let dark: i32 = 0;
+        let dark: i32 = 1;
         DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &dark as *const i32 as *const c_void, 4);
-        let caption: u32 = PANEL;
+        let caption: u32 = BG;
         DwmSetWindowAttribute(self.hwnd, DWMWA_CAPTION_COLOR as u32, &caption as *const u32 as *const c_void, 4);
         // Windows 11 rounds the window; ask for it explicitly (ignored on Windows 10).
         let round_pref: i32 = 2; // DWMWCP_ROUND
@@ -1410,11 +1410,12 @@ impl Ui {
         let left = self.content_left();
         let r = rect(left, 0, w - left, self.content_top());
         fill(dc, &r, BG);
+        fill(dc, &rect(left, r.bottom - 1, w - left, 1), DIVIDER);
         let x = left + s(MARGIN);
-        let title_y = if self.page.subtitle().is_empty() { 14 } else { 18 };
-        text(dc, &rect(x, s(title_y), w - x - s(MARGIN), s(36)), self.page.label(), self.fonts.title, TEXT, DT_ROW);
+        let title_y = if self.page.subtitle().is_empty() { 18 } else { 16 };
+        text(dc, &rect(x, s(title_y), w - x - s(MARGIN), s(30)), self.page.label(), self.fonts.title, TEXT, DT_ROW);
         if !self.page.subtitle().is_empty() {
-            text(dc, &rect(x, s(56), w - x - s(MARGIN), s(20)), self.page.subtitle(), self.fonts.body, MUTED, DT_ROW);
+            text(dc, &rect(x, s(50), w - x - s(MARGIN), s(20)), self.page.subtitle(), self.fonts.body, MUTED, DT_ROW);
         }
     }
 
@@ -1474,7 +1475,7 @@ impl Ui {
         // Wordmark: an accent tile with the logo mark, the name and the tagline.
         let cy = s(36);
         let tile = rect(s(16), cy - s(12), s(24), s(24));
-        round(dc, &tile, s(5), Some(ACCENT), None);
+        round(dc, &tile, s(6), Some(ACCENT), None);
         logo_mark(dc, tile.left, tile.top, s(24), ON_ACCENT, ON_ACCENT);
         text(dc, &rect(s(50), cy - s(14), sw - s(60), s(24)), "freenapse", self.fonts.logo, TEXT, DT_ROW);
         text(dc, &rect(s(51), cy + s(8), sw - s(60), s(16)), "Mouse control", self.fonts.small, DIM, DT_ROW);
@@ -1482,7 +1483,7 @@ impl Ui {
         // Device card.
         let ch = s(DEVICE_CARD_H);
         let cr = rect(s(NAV_PAD), h - s(FOOTER_H) - ch - s(4), sw - s(2 * NAV_PAD), ch);
-        card(dc, &cr, s(4));
+        card(dc, &cr, s(8));
         let model = if self.spec.is_placeholder() { "No mouse yet" } else { self.spec.name.trim_start_matches("Razer ").split(" (").next().unwrap_or("Mouse") }
             .to_string();
         text(dc, &rect(cr.left + s(16), cr.top + s(12), cr.right - cr.left - s(52), s(20)), &model, self.fonts.bold, TEXT, DT_ROW);
@@ -1530,7 +1531,7 @@ impl Ui {
         let lw = (text_width(dc, self.fonts.caps, &label) + s(10)).max(s(72));
         let by = cr.bottom - s(22);
         let bar = rect(cr.left + s(16), by, cr.right - cr.left - s(32) - lw, s(4));
-        round(dc, &bar, s(2), Some(TRACK), None);
+        round(dc, &bar, s(2), Some(FIELD), None);
         let fw = ((bar.right - bar.left) * pct / 100).max(if pct > 0 { s(4) } else { 0 });
         if fw > 0 {
             round(dc, &rect(bar.left, bar.top, fw, s(4)), s(2), Some(bcol), None);
@@ -1539,7 +1540,7 @@ impl Ui {
             dc,
             &rect(bar.right, by - s(6), lw - s(2), s(16)),
             &label,
-            self.fonts.caps,
+            self.fonts.mono,
             if pct > 0 { TEXT } else { DIM },
             DT_VCENTER_ | DT_SINGLELINE_ | DT_NOPREFIX_ | 2,
         );
@@ -1554,7 +1555,7 @@ impl Ui {
     unsafe fn draw_widget(&self, dc: HDC, wgt: &Widget, r: &RECT, hot: bool, pressed: bool) {
         let s = |v: i32| self.s(v);
         match &wgt.kind {
-            Kind::Card => card(dc, r, s(12)),
+            Kind::Card => card(dc, r, s(8)),
             Kind::Line => fill(dc, r, DIVIDER),
             Kind::RawText { text: t } => text_raw(dc, r, t, self.fonts.body, TEXT, DT_ROW),
             Kind::Text { text: t, font, color, flags } => text(dc, r, t, self.font(*font), *color, *flags),
@@ -1592,11 +1593,11 @@ impl Ui {
                 for (i, (x0, x1)) in xs.iter().enumerate() {
                     let cr = rect(r.left + x0, r.top, x1 - x0, h);
                     if *selected == Some(i) {
-                        round(dc, &cr, s(4), Some(if hot_i == Some(i) { ACCENT_HI } else { ACCENT }), None);
+                        round(dc, &cr, s(6), Some(if hot_i == Some(i) { ACCENT_HI } else { ACCENT }), None);
                         text_raw(dc, &inset(&cr, s(12), 0), &options[i], self.fonts.bold, ON_ACCENT, DT_MID | DT_END_ELLIPSIS_);
                     } else {
                         let (bg, fg, border) = if hot_i == Some(i) { (FIELD_HI, TEXT, TRACK) } else { (FIELD, TEXT, LINE) };
-                        round(dc, &cr, s(4), Some(bg), Some((border, s(1))));
+                        round(dc, &cr, s(6), Some(bg), Some((border, s(1))));
                         text_raw(dc, &inset(&cr, s(12), 0), &options[i], self.fonts.body, fg, DT_MID | DT_END_ELLIPSIS_);
                     }
                 }
@@ -1616,7 +1617,7 @@ impl Ui {
                 circle(dc, kx, cy, kr, Some(CARD), None);
                 circle(dc, kx, cy, kr - s(3), Some(knob_c), None);
                 if *show_value {
-                    text(dc, &rect(tr + s(14), cy - s(12), r.right - tr - s(14), s(24)), &fmt(*value), self.fonts.bold, val_c, DT_ROW);
+                    text(dc, &rect(tr + s(14), cy - s(12), r.right - tr - s(14), s(24)), &fmt(*value), self.fonts.mono, val_c, DT_ROW);
                 }
                 if !ticks.is_empty() {
                     let n = ticks.len().max(2) as i32;
@@ -1639,11 +1640,11 @@ impl Ui {
             Kind::Button { text: t, primary, enabled, icon: ic } => {
                 // DESIGN.md 4.7: flat primary (accent, dark text) and standard (field, stroke) buttons.
                 let h = r.bottom - r.top;
-                let radius = s(4);
+                let radius = s(6);
                 let destructive = matches!(ic, Some(Icon::Trash));
                 let fg = match (*enabled, *primary) {
                     (false, _) => {
-                        round(dc, r, radius, Some(FIELD), None);
+                        round(dc, r, radius, Some(FIELD), Some((DIVIDER, s(1))));
                         DIM
                     }
                     (true, true) => {
@@ -1663,14 +1664,14 @@ impl Ui {
                         ON_ACCENT
                     }
                     (true, false) => {
-                        let (bg, fg) = if pressed {
-                            (FIELD, MUTED)
+                        let (bg, border, fg) = if pressed {
+                            (FIELD, LINE, MUTED)
                         } else if hot {
-                            (FIELD_HI, TEXT)
+                            (CARD_HI, if destructive { ERR } else { TRACK }, TEXT)
                         } else {
-                            (FIELD, TEXT)
+                            (FIELD_HI, LINE, TEXT)
                         };
-                        glass(dc, r, radius, mix(WHITE, bg, 0.03), bg, TRACK, 0);
+                        round(dc, r, radius, Some(bg), Some((border, s(1))));
                         if destructive { ERR } else { fg }
                     }
                 };
@@ -1685,12 +1686,10 @@ impl Ui {
                 }
             }
             Kind::Edit { .. } => {
-                // DESIGN.md 4.11: field with a stroke; a 2 px accent bottom edge while focused.
-                round(dc, r, s(4), Some(FIELD), Some((LINE, s(1))));
-                if self.edit_focused(wgt.id) {
-                    clip_round(dc, r, s(4), || fill(dc, &rect(r.left, r.bottom - s(2), r.right - r.left, s(2)), ACCENT));
-                } else {
-                    clip_round(dc, r, s(4), || fill(dc, &rect(r.left, r.bottom - 1, r.right - r.left, 1), TRACK));
+                let focused = self.edit_focused(wgt.id);
+                round(dc, r, s(6), Some(FIELD), Some((if focused { ACCENT } else { LINE }, s(1))));
+                if focused {
+                    clip_round(dc, r, s(6), || fill(dc, &rect(r.left, r.bottom - s(2), r.right - r.left, s(2)), ACCENT));
                 }
             }
             Kind::Radio { on, text: t } => {
@@ -1726,28 +1725,28 @@ impl Ui {
             Kind::Battery => self.draw_big_battery(dc, r),
             Kind::MouseArt { highlight, regions } => pages::draw_mouse(self, dc, r, *highlight, regions),
             Kind::Nav { label, icon: ic, selected } => {
-                // DESIGN.md 4.1: white 6 % fill, a 3 x 16 accent indicator on the left when selected.
-                let radius = s(4);
-                if *selected || hot {
-                    clip_round(dc, r, radius, || alpha_rect(dc, r, WHITE, if *selected && hot { 20 } else { 15 }));
-                }
+                let radius = s(6);
                 if *selected {
+                    round(dc, r, radius, Some(CARD), Some((LINE, s(1))));
                     let cy = (r.top + r.bottom) / 2;
-                    round(dc, &rect(r.left, cy - s(8), s(3), s(16)), s(1), Some(ACCENT), None);
+                    round(dc, &rect(r.left + s(2), cy - s(9), s(3), s(18)), s(2), Some(ACCENT), None);
+                } else if hot {
+                    round(dc, r, radius, Some(CARD_HI), None);
                 }
-                let color = if *selected || hot { TEXT } else { MUTED };
-                icon(dc, self.fonts.icon, r.left + s(20), (r.top + r.bottom) / 2, *ic, color);
+                let text_color = if *selected || hot { TEXT } else { MUTED };
+                let icon_color = if *selected { ACCENT } else { text_color };
+                icon(dc, self.fonts.icon, r.left + s(20), (r.top + r.bottom) / 2, *ic, icon_color);
                 text(
                     dc,
                     &rect(r.left + s(40), r.top, r.right - r.left - s(44), r.bottom - r.top),
                     label,
                     if *selected { self.fonts.bold } else { self.fonts.body },
-                    color,
+                    text_color,
                     DT_ROW,
                 );
             }
             Kind::Badge { text: t, color } => {
-                round(dc, r, s(4), Some(mix(*color, CARD, 0.16)), None);
+                round(dc, r, s(5), Some(mix(*color, CARD, 0.18)), Some((mix(*color, CARD, 0.38), s(1))));
                 text(dc, r, t, self.fonts.caps, *color, DT_MID);
             }
             Kind::Bullet { color } => {
@@ -1806,7 +1805,7 @@ impl Ui {
         // Grid: speed every 15, multiplier every 0.25, like Synapse's custom editor.
         for i in 0..=7 {
             let (x, _) = self.curve_px(&plot, i as f32 * 15.0, 0.0);
-            fill(dc, &rect(x, plot.top, s(1), plot.bottom - plot.top), LINE);
+            fill(dc, &rect(x, plot.top, s(1), plot.bottom - plot.top), DIVIDER);
             let label = format!("{}", i * 15);
             let tw = text_width(dc, self.fonts.small, &label);
             text(
@@ -1821,7 +1820,7 @@ impl Ui {
         for i in 0..=6 {
             let m = i as f32 * 0.25;
             let (_, y) = self.curve_px(&plot, 0.0, m);
-            fill(dc, &rect(plot.left, y, plot.right - plot.left, s(1)), LINE);
+            fill(dc, &rect(plot.left, y, plot.right - plot.left, s(1)), DIVIDER);
             let label = format!("{m:.2}");
             text(dc, &rect(r.left + s(6), y - s(9), s(36), s(18)), &label, self.fonts.small, MUTED, DT_ROW);
         }
@@ -1880,20 +1879,23 @@ impl Ui {
             None => DIM,
         };
         let shell = rect(x, y, bw, bh);
-        glass(dc, &shell, s(8), FIELD_HI, FIELD, TRACK, 0);
-        round(dc, &rect(x + bw + s(2), y + bh / 2 - s(10), s(6), s(20)), s(2), Some(TRACK), None);
+        round(dc, &shell, s(8), Some(FIELD), Some((TRACK, s(1))));
+        round(dc, &rect(x + bw + s(3), y + bh / 2 - s(10), s(5), s(20)), s(2), Some(TRACK), None);
         if let Some(b) = self.battery {
             let inner = inset(&shell, s(6), s(6));
-            let fw = ((inner.right - inner.left) * b.percent as i32 / 100).max(if b.percent > 0 { s(6) } else { 0 });
-            let fr = rect(inner.left, inner.top, fw, inner.bottom - inner.top);
-            clip_round(dc, &fr, s(4), || {
-                vgradient(dc, &fr, mix(color, WHITE, 0.75), mix(color, BLACK, 0.8));
-                alpha_vgradient(dc, &rect(fr.left, fr.top, fw, (fr.bottom - fr.top) / 2), WHITE, 70, 0);
-            });
-            glow(dc, fr.right, (fr.top + fr.bottom) / 2, s(26), color, 50);
+            let iw = inner.right - inner.left;
+            let ih = inner.bottom - inner.top;
+            let fw = (iw * b.percent as i32 / 100).max(if b.percent > 0 { s(6) } else { 0 });
+            let fr = rect(inner.left, inner.top, fw, ih);
+            round(dc, &fr, s(4), Some(color), None);
+            // Crisp 20% telemetry segment ticks cut across the fill bar.
+            for seg in 1..5 {
+                let sx = inner.left + iw * seg / 5;
+                if sx < fr.right - s(2) {
+                    fill(dc, &rect(sx, inner.top, s(2), ih), FIELD);
+                }
+            }
         }
-        // The battery cell is the one surface that keeps a reflection (DESIGN.md 3.4).
-        reflection(dc, &shell, 24);
         let tx = x + bw + s(28);
         let (big, small) = match self.battery {
             Some(b) if b.wired => ("Wired".to_string(), "No battery: powered by the cable".to_string()),

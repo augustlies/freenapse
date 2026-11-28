@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.8 (2026-11-28)
+
+- Reworked the settings window into a matte industrial dark theme: graphitic panels, a green telemetry accent, fine dividers and a carbon-fibre mouse diagram.
+- Numeric readouts (battery, DPI, polling rate, curve coordinates) use a monospace face; window chrome and caption follow the dark theme.
+
 ## 0.5.7 (2026-11-27)
 
 - Changed UI text to grayscale antialiasing to remove colored ClearType fringes from the buffered GDI surface.
